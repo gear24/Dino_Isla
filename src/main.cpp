@@ -27,7 +27,7 @@ unsigned long ultimoToque = 0;
 bool colorManual = false;
 CRGB colorGuardado = CRGB(255, 50, 110);
 
-uint8_t brilloMaster = 100;
+uint8_t brilloMaster = 80;
 
 CRGBPalette16 paletaLava = LavaColors_p;
 CRGBPalette16 paletaOceano = OceanColors_p;
