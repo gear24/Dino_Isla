@@ -9,13 +9,10 @@
 #include "./scenes/Scenes.h"
 #include "./bluetooth/BluetoothManager.h"
 #include "./bluetooth/CommandHandler.h"
-
+#include "./touch/TouchManager.h"
 
 int modoActual = 0;
 uint8_t paletaIndex = 0;
-
-bool botonEstadoAnterior = LOW;
-unsigned long ultimoToque = 0;
 
 bool colorManual = false;
 CRGB colorGuardado = CRGB(255, 50, 110);
@@ -33,12 +30,10 @@ void setup()
 {
     Serial.begin(115200);
     iniciarBateria();
-
     iniciarConfiguracion();
-
     iniciarBluetooth(obtenerNombreDino());
-
     iniciarLEDs();
+    iniciarTouch();
 }
 
 void loop()
@@ -54,21 +49,7 @@ void loop()
     }
 
     // ---- BOTÓN TOUCH ----
-    bool botonEstadoActual = digitalRead(TOUCH_ISLA_PIN);
-    if (botonEstadoActual == HIGH && botonEstadoAnterior == LOW && millis() - ultimoToque > 300)
-    {
-
-        ultimoToque = millis();
-        modoActual++;
-        if (modoActual > 7)
-            modoActual = 0;
-
-        colorManual = false;
-        limpiarLEDs();
-        Serial.println("Touch detectado");
-        Serial.println(modoActual);
-    }
-    botonEstadoAnterior = botonEstadoActual;
+    actualizarTouch(modoActual, colorManual);
 
     // ---- MONITOR SERIE (CABLE) ----
     if (Serial.available() > 0)
@@ -82,47 +63,46 @@ void loop()
     }
 
     // ---- BLUETOOTH (CELULAR) 📱 ----
- 
-if (bluetoothDisponible())
-{
-    String comando = leerComandoBluetooth();
 
-    if (comando.length() > 0)
+    if (bluetoothDisponible())
     {
-        Serial.print("BT: ");
-        Serial.println(comando);
+        String comando = leerComandoBluetooth();
 
-        int bateriaRaw = analogRead(BATTERY_PIN);
-        float voltajeBateria = bateriaRaw * (3.909 / 2167.0);
-
-        Serial.print("RAW: ");
-        Serial.print(bateriaRaw);
-        Serial.print(" | Voltaje: ");
-        Serial.print(voltajeBateria, 3);
-        Serial.print(" | Porcentaje: ");
-        Serial.println(obtenerPorcentajeBateria(voltajeBateria));
-
-        ResultadoComandoBluetooth resultado =
-            procesarComandoBluetooth(
-                comando,
-                modoActual,
-                colorManual,
-                brilloMaster,
-                colorGuardado,
-                volumenActual,
-                musicaReproduciendo);
-
-        if (resultado == FINALIZAR_LOOP)
+        if (comando.length() > 0)
         {
-            return;
+            Serial.print("BT: ");
+            Serial.println(comando);
+
+            int bateriaRaw = analogRead(BATTERY_PIN);
+            float voltajeBateria = bateriaRaw * (3.909 / 2167.0);
+
+            Serial.print("RAW: ");
+            Serial.print(bateriaRaw);
+            Serial.print(" | Voltaje: ");
+            Serial.print(voltajeBateria, 3);
+            Serial.print(" | Porcentaje: ");
+            Serial.println(obtenerPorcentajeBateria(voltajeBateria));
+
+            ResultadoComandoBluetooth resultado =
+                procesarComandoBluetooth(
+                    comando,
+                    modoActual,
+                    colorManual,
+                    brilloMaster,
+                    colorGuardado,
+                    volumenActual,
+                    musicaReproduciendo);
+
+            if (resultado == FINALIZAR_LOOP)
+            {
+                return;
+            }
+
+            enviarBluetooth(MSG_ACK + comando);
+
+            Serial.println("Nombre cargado: " + obtenerNombreDino());
         }
-
-        enviarBluetooth(MSG_ACK + comando);
-
-        Serial.println("Nombre cargado: " + obtenerNombreDino());
     }
-}
-
 
     // ---- LIMITADOR DE FRAMERATE EN PANTALLA (~60 FPS fijo) ----
     // Esto impide que el spam de mensajes de brillo acelere el refresco visual
