@@ -6,6 +6,22 @@
 #include <string.h>
 #include <stdlib.h>
 
+/*
+ * TODO: Hacer configurable el límite máximo de colores por escena.
+ * - Definir MAX_COLORES_ESCENA en Config.h.
+ * - Sustituir los límites fijos en el almacenamiento y el parser.
+ * - Adaptar la generación de paletaDinamica para cualquier cantidad permitida.
+ * - Revisar los límites de colores que acepta la app.
+ */
+
+ /*
+ 
+TODO (APP): Revisar el límite de colores por animación.
+- Verificar cuántos colores permite seleccionar cada tipo de animación.
+- Sincronizar el máximo con MAX_COLORES_ESCENA del firmware.
+- Comprobar que el protocolo ESCENA| envíe correctamente todos los colores.
+
+*/
 
 // --- VARIABLES PARA EL MOTOR DE ESCENAS ---
 
