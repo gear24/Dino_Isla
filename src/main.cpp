@@ -1,7 +1,5 @@
 #include <Arduino.h>
 #include <FastLED.h>
-#include "BluetoothSerial.h"
-#include <Preferences.h>
 
 #include "./colors/colors.h"
 #include "./config/config.h"
@@ -9,8 +7,9 @@
 #include "./settings/Settings.h"
 #include "./led/LEDController.h"
 #include "./scenes/Scenes.h"
+#include "./bluetooth/BluetoothManager.h"
+#include "./bluetooth/CommandHandler.h"
 
-BluetoothSerial SerialBT;
 
 int modoActual = 0;
 uint8_t paletaIndex = 0;
@@ -25,11 +24,6 @@ uint8_t brilloMaster = 100;
 
 unsigned long ultimoFrame = 0; // Control de refresco visual constante
 
-const String CMD_BRIGHTNESS = "BRILLO|";
-const String CMD_SCENE = "ESCENA|";
-const String CMD_BATTERY = "BATTERY";
-const String CMD_NAME = "NAME|";
-const String MSG_INFO = "INFO|";
 const String MSG_ACK = "ACK|";
 
 int volumenActual = 0;
@@ -42,10 +36,7 @@ void setup()
 
     iniciarConfiguracion();
 
-    SerialBT.begin(obtenerNombreDino());
-    SerialBT.println("HELLO|" + obtenerNombreDino());
-
-    Serial.println("¡Bluetooth activado! Esperando conexión...");
+    iniciarBluetooth(obtenerNombreDino());
 
     iniciarLEDs();
 }
@@ -91,168 +82,47 @@ void loop()
     }
 
     // ---- BLUETOOTH (CELULAR) 📱 ----
-    if (SerialBT.available())
+ 
+if (bluetoothDisponible())
+{
+    String comando = leerComandoBluetooth();
+
+    if (comando.length() > 0)
     {
-        String comando = SerialBT.readStringUntil('\n');
-        comando.trim();
+        Serial.print("BT: ");
+        Serial.println(comando);
 
-        if (comando.length() > 0)
+        int bateriaRaw = analogRead(BATTERY_PIN);
+        float voltajeBateria = bateriaRaw * (3.909 / 2167.0);
+
+        Serial.print("RAW: ");
+        Serial.print(bateriaRaw);
+        Serial.print(" | Voltaje: ");
+        Serial.print(voltajeBateria, 3);
+        Serial.print(" | Porcentaje: ");
+        Serial.println(obtenerPorcentajeBateria(voltajeBateria));
+
+        ResultadoComandoBluetooth resultado =
+            procesarComandoBluetooth(
+                comando,
+                modoActual,
+                colorManual,
+                brilloMaster,
+                colorGuardado,
+                volumenActual,
+                musicaReproduciendo);
+
+        if (resultado == FINALIZAR_LOOP)
         {
-            Serial.print("BT: ");
-            Serial.println(comando);
-            int bateriaRaw = analogRead(BATTERY_PIN);
-            float voltajeBateria = bateriaRaw * (3.909 / 2167.0);
-
-            Serial.print("RAW: ");
-            Serial.print(bateriaRaw);
-            Serial.print(" | BAT: ");
-            Serial.print(voltajeBateria, 3);
-            Serial.print("V | %: ");
-            Serial.println(obtenerPorcentajeBateria(voltajeBateria));
-
-            if (comando == "0")
-            {
-                modoActual = 0;
-                colorManual = false;
-            }
-            else if (comando == "1")
-            {
-                modoActual = 1;
-                colorManual = false;
-            }
-            else if (comando == "2")
-            {
-                modoActual = 2;
-                colorManual = false;
-            }
-            else if (comando == "3")
-            {
-                modoActual = 3;
-                colorManual = false;
-                SerialBT.println(MSG_INFO + "Modo Lava");
-            }
-            else if (comando == "4")
-            {
-                modoActual = 4;
-                colorManual = false;
-            }
-            else if (comando == "5")
-            {
-                modoActual = 5;
-                colorManual = false;
-            }
-            else if (comando == "6")
-            {
-                modoActual = 6;
-                colorManual = false;
-            }
-            else if (comando == "7")
-            {
-                modoActual = 7;
-                colorManual = true;
-            }
-
-            // 🌟 Brillo
-            else if (comando.startsWith(CMD_BRIGHTNESS))
-            {
-                brilloMaster = atoi(comando.substring(CMD_BRIGHTNESS.length()).c_str());
-            }
-
-            else if (comando == CMD_BATTERY)
-            {
-                // 1. Apagar temporalmente la tira
-                FastLED.setBrightness(0);
-                FastLED.show();
-
-                // 2. Pausa para rebote de voltaje en reposo (15ms exactos)
-                delay(15);
-
-                // 3. Tomar 15 muestras continuas SIN delay interno (tarda ~0.2ms)
-                long suma = 0;
-                for (int i = 0; i < 15; i++)
-                {
-                    suma += analogRead(BATTERY_PIN);
-                }
-
-                // 4. Restaurar el brillo original inmediatamente
-                FastLED.setBrightness(obtenerBrilloReal(brilloMaster));
-                FastLED.show();
-
-                // 5. Cálculos y respuesta
-                int bateriaRaw = suma / 15;
-                float voltajeBateria = bateriaRaw * (3.909 / 2167.0);
-                int porcentaje = obtenerPorcentajeBateria(voltajeBateria);
-
-                SerialBT.println("BATTERY|" + String(porcentaje));
-                SerialBT.println("BATINFO|" + String(bateriaRaw) + "|" + String(voltajeBateria, 3));
-
-                return;
-            }
-
-            else if (comando.startsWith(CMD_NAME))
-            {
-                Serial.println("Recibido: " + comando);
-
-                String nuevoNombre = comando.substring(CMD_NAME.length());
-                guardarNombreDino(nuevoNombre);
-                delay(500);
-
-                ESP.restart();
-
-                Serial.println(MSG_INFO + "Nombre cargado: " + obtenerNombreDino());
-            }
-            else if (comando == "RESTART")
-            {
-                ESP.restart();
-            }
-            else if (comando.startsWith("VOLUMEN|"))
-            {
-
-                volumenActual = comando.substring(8).toInt();
-
-                Serial.print("Volumen: ");
-                Serial.println(volumenActual);
-            }
-            else if (comando == "PLAY")
-            {
-                musicaReproduciendo = true;
-
-                Serial.println("PLAY");
-            }
-
-            else if (comando == "PAUSE")
-            {
-                musicaReproduciendo = false;
-                Serial.println("PAUSE");
-            }
-            else if (comando.startsWith("SONG|"))
-            {
-                String datos = comando.substring(5);
-
-                Serial.println("Cancion recibida: " + datos);
-            }
-
-            // 🌟 Escena dinámica
-            else if (comando.startsWith(CMD_SCENE))
-            {
-                procesarComandoEscena(comando, modoActual, colorManual);
-            }
-
-            // 🌟 Parser de Color Manual
-            else
-            {
-                int r = -1, g = -1, b = -1;
-                if (sscanf(comando.c_str(), "%d,%d,%d", &r, &g, &b) == 3 || sscanf(comando.c_str(), "%d %d %d", &r, &g, &b) == 3)
-                {
-                    colorGuardado = CRGB(r, g, b);
-                    colorManual = true;
-                    modoActual = 7;
-                }
-            }
-            SerialBT.println(MSG_ACK + comando);
-            Serial.println("Nombre cargado: " + obtenerNombreDino());
+            return;
         }
+
+        enviarBluetooth(MSG_ACK + comando);
+
+        Serial.println("Nombre cargado: " + obtenerNombreDino());
     }
+}
+
 
     // ---- LIMITADOR DE FRAMERATE EN PANTALLA (~60 FPS fijo) ----
     // Esto impide que el spam de mensajes de brillo acelere el refresco visual
@@ -325,7 +195,7 @@ void loop()
 
     case 99: // 🦖 MOTOR DE ESCENAS PERSONALIZADAS DESDE LA APP
     {
-            renderizarEscena(brilloMaster, paletaIndex);
+        renderizarEscena(brilloMaster, paletaIndex);
         break;
     }
     } // Cierre switch modoActual
