@@ -11,6 +11,7 @@
 #include "./bluetooth/CommandHandler.h"
 #include "./touch/TouchManager.h"
 #include "./modes/ModeManager.h"
+#include "./serial/SerialManager.h"
 
 int modoActual = 0;
 uint8_t paletaIndex = 0;
@@ -53,15 +54,7 @@ void loop()
     actualizarTouch(modoActual, colorManual);
 
     // ---- MONITOR SERIE (CABLE) ----
-    if (Serial.available() > 0)
-    {
-        char entrada = Serial.read();
-        if (entrada >= '0' && entrada <= '7')
-        {
-            modoActual = entrada - '0';
-            colorManual = false;
-        }
-    }
+    actualizarMonitorSerie(modoActual, colorManual);
 
     // ---- BLUETOOTH (CELULAR) 📱 ----
 
