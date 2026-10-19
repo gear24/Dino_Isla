@@ -6,6 +6,7 @@
 #include "../led/LEDController.h"
 #include "../scenes/Scenes.h"
 
+
 void renderizarModo(
     int modoActual,
     uint8_t& paletaIndex,

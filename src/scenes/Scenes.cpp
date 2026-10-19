@@ -5,6 +5,8 @@
 #include "led/LEDController.h"
 #include <string.h>
 #include <stdlib.h>
+#include "settings/Settings.h"
+#include <Preferences.h>
 
 /*
  * TODO: Hacer configurable el límite máximo de colores por escena.
@@ -199,5 +201,81 @@ void renderizarEscena(uint8_t brilloMaster, uint8_t& paletaIndex)
 
         break;
     }
+    }
+    
+}
+
+
+
+void guardarEstadoEscena()
+{
+    Preferences prefs;
+    prefs.begin("dino", false);
+
+    prefs.putUChar("movEsc", escenaMovimiento);
+    prefs.putUChar("velEsc", escenaVelocidad);
+    prefs.putUChar("numEsc", totalColoresEscena);
+
+    for (int i = 0; i < totalColoresEscena; i++)
+    {
+        char clave[12];
+
+        snprintf(clave, sizeof(clave), "rEsc%d", i);
+        prefs.putUChar(clave, coloresEscena[i].r);
+
+        snprintf(clave, sizeof(clave), "gEsc%d", i);
+        prefs.putUChar(clave, coloresEscena[i].g);
+
+        snprintf(clave, sizeof(clave), "bEsc%d", i);
+        prefs.putUChar(clave, coloresEscena[i].b);
+    }
+
+    prefs.end();
+}
+
+void cargarEstadoEscena()
+{
+    Preferences prefs;
+    prefs.begin("dino", true);
+
+    escenaMovimiento = prefs.getUChar("movEsc", 0);
+    escenaVelocidad = prefs.getUChar("velEsc", 50);
+    totalColoresEscena = constrain(
+        prefs.getUChar("numEsc", 1), 1, 5);
+
+    for (int i = 0; i < totalColoresEscena; i++)
+    {
+        char clave[12];
+
+        snprintf(clave, sizeof(clave), "rEsc%d", i);
+        uint8_t r = prefs.getUChar(clave, 255);
+
+        snprintf(clave, sizeof(clave), "gEsc%d", i);
+        uint8_t g = prefs.getUChar(clave, 50);
+
+        snprintf(clave, sizeof(clave), "bEsc%d", i);
+        uint8_t b = prefs.getUChar(clave, 110);
+
+        coloresEscena[i] = CRGB(r, g, b);
+    }
+
+    prefs.end();
+
+    // Reiniciar temporizadores de la escena
+    parpadeoEncendido = true;
+    parpadeoColorIdx = 0;
+    ultimoMillisParpadeo = millis();
+    ultimoMillisMezcla = millis();
+
+    // Reconstruir la paleta si corresponde
+    if (escenaMovimiento == 2)
+    {
+        for (int i = 0; i < 16; i++)
+            paletaDinamica.entries[i] =
+                coloresEscena[i % totalColoresEscena];
+
+        if (totalColoresEscena == 3 ||
+            totalColoresEscena == 5)
+            paletaDinamica.entries[15] = coloresEscena[0];
     }
 }

@@ -26,13 +26,13 @@ static const String CMD_SCENE = "ESCENA|";
 static const String MSG_INFO = "INFO|";
 
 ResultadoComandoBluetooth procesarComandoBluetooth(
-    const String& comando,
-    int& modoActual,
-    bool& colorManual,
-    uint8_t& brilloMaster,
-    CRGB& colorGuardado,
-    int& volumenActual,
-    bool& musicaReproduciendo)
+    const String &comando,
+    int &modoActual,
+    bool &colorManual,
+    uint8_t &brilloMaster,
+    CRGB &colorGuardado,
+    int &volumenActual,
+    bool &musicaReproduciendo)
 {
     // ---- MODOS PREDEFINIDOS ----
     if (comando == "0")
@@ -160,6 +160,13 @@ ResultadoComandoBluetooth procesarComandoBluetooth(
     else if (comando.startsWith(CMD_SCENE))
     {
         procesarComandoEscena(comando, modoActual, colorManual);
+        guardarEstadoEscena();
+
+        guardarEstadoLuz(
+            modoActual,
+            brilloMaster,
+            colorManual,
+            colorGuardado);
     }
 
     // ---- COLOR MANUAL ----
@@ -176,5 +183,19 @@ ResultadoComandoBluetooth procesarComandoBluetooth(
         }
     }
 
+    if (comando == "0" || comando == "1" ||
+        comando == "2" || comando == "3" ||
+        comando == "4" || comando == "5" ||
+        comando == "6" || comando == "7" ||
+        comando.startsWith(CMD_BRIGHTNESS) ||
+        comando.startsWith(CMD_SCENE) ||
+        colorManual)
+    {
+        guardarEstadoLuz(
+            modoActual,
+            brilloMaster,
+            colorManual,
+            colorGuardado);
+    }
     return CONTINUAR_LOOP;
 }

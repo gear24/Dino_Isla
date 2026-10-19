@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include <FastLED.h>
 
+
 enum ResultadoComandoBluetooth
 {
     CONTINUAR_LOOP,

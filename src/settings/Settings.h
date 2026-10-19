@@ -2,7 +2,19 @@
 #pragma once
 
 #include <Arduino.h>
+#include <FastLED.h>
 
 void iniciarConfiguracion();
 String obtenerNombreDino();
 void guardarNombreDino(const String& nombre);
+void guardarEstadoLuz(
+    int modo,
+    uint8_t brillo,
+    bool esColorManual,
+    const CRGB& color);
+
+void cargarEstadoLuz(
+    int& modo,
+    uint8_t& brillo,
+    bool& esColorManual,
+    CRGB& color);

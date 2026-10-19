@@ -33,6 +33,13 @@ void setup()
     Serial.begin(115200);
     iniciarBateria();
     iniciarConfiguracion();
+    cargarEstadoEscena();
+
+    cargarEstadoLuz(
+        modoActual,
+        brilloMaster,
+        colorManual,
+        colorGuardado);
     iniciarBluetooth(obtenerNombreDino());
     iniciarLEDs();
     iniciarTouch();
