@@ -28,6 +28,9 @@ const String MSG_ACK = "ACK|";
 int volumenActual = 0;
 bool musicaReproduciendo = false;
 
+//Luz Panza
+bool panzaEstado = false;
+
 void setup()
 {
     Serial.begin(115200);
@@ -59,6 +62,7 @@ void loop()
 
     // ---- BOTÓN TOUCH ----
     actualizarTouch(modoActual, colorManual);
+    actualizarTouchPanza(panzaEstado);
 
     // ---- MONITOR SERIE (CABLE) ----
     actualizarMonitorSerie(modoActual, colorManual);

@@ -12,3 +12,5 @@
 
 // Touch
 #define TOUCH_ISLA_PIN 14
+// Touch 2: panza del Dino
+#define TOUCH_PANZA_PIN 27
