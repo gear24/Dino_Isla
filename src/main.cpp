@@ -12,6 +12,7 @@
 #include "./touch/TouchManager.h"
 #include "./modes/ModeManager.h"
 #include "./serial/SerialManager.h"
+#include "./audio/AudioManager.h"
 
 int modoActual = 0;
 uint8_t paletaIndex = 0;
@@ -44,6 +45,8 @@ void setup()
         colorManual,
         colorGuardado);
     iniciarBluetooth(obtenerNombreDino());
+    Serial.println("Iniciando A2DP...");
+    iniciarAudio(obtenerNombreDino().c_str());
     iniciarLEDs();
     iniciarTouch();
 }

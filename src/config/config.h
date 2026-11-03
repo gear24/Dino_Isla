@@ -5,7 +5,7 @@
 #define BATTERY_PIN 34
 
 // Tira LED
-#define LED_PIN 23
+#define LED_PIN 16
 #define NUM_LEDS 60
 #define LED_TYPE WS2812B
 #define COLOR_ORDER GRB
