@@ -1,23 +1,207 @@
 #include "AudioManager.h"
 #include <BluetoothA2DPSink.h>
+#include <arduinoFFT.h>
+#include "esp_avrc_api.h"
 
+// ========== Configuración ==========
+static constexpr uint16_t SAMPLES = 512;
+static constexpr uint16_t BUFFER_SIZE = SAMPLES * 2;
+static constexpr uint8_t NUM_BANDS = NUM_BANDS_AUDIO;
+
+// Bluetooth
 static BluetoothA2DPSink a2dp_sink;
+static uint8_t volumenAudio = 100;
+static volatile bool conectadoBT = false;
 
+// Buffer PCM circular
+static int16_t audioBuffer[BUFFER_SIZE];
+static volatile uint16_t head = 0;
+static volatile uint16_t tail = 0;
+static portMUX_TYPE bufferMux = portMUX_INITIALIZER_UNLOCKED;
+
+// FFT
+static double vReal[SAMPLES];
+static double vImag[SAMPLES];
+static ArduinoFFT<double> FFT(vReal, vImag, SAMPLES, 44100.0);
+
+// Bandas
+static float bandValues[NUM_BANDS];
+static float bandSuavizado[NUM_BANDS];
+static const float factorSuavizado = 0.3f;
+
+// Control
+static volatile bool analisisActivo = true;
+static uint32_t lastPrint = 0;
+
+// ========== Metadata ==========
+static InfoPista infoPista;
+static portMUX_TYPE pistaMux = portMUX_INITIALIZER_UNLOCKED;
+
+static uint32_t ultimoSongRecibido = 0;
+static const uint32_t VENTANA_SONG_MS = 5000; // 5s: SONG| manda sobre AVRCP
+
+static bool songReciente()
+{
+    return (millis() - ultimoSongRecibido) < VENTANA_SONG_MS;
+}
+
+// ========== Callback de audio ==========
+static void on_audio_data(const uint8_t *data, uint32_t len)
+{
+    const int16_t *pcm = reinterpret_cast<const int16_t *>(data);
+    uint32_t frames = len / 4;
+
+    portENTER_CRITICAL(&bufferMux);
+    for (uint32_t i = 0; i < frames; i++)
+    {
+        int16_t mono = (static_cast<int32_t>(pcm[i * 2]) +
+                        static_cast<int32_t>(pcm[i * 2 + 1])) /
+                       2;
+        uint16_t nextHead = (head + 1) % BUFFER_SIZE;
+        if (nextHead != tail)
+        {
+            audioBuffer[head] = mono;
+            head = nextHead;
+        }
+    }
+    portEXIT_CRITICAL(&bufferMux);
+}
+
+// ========== Volumen ==========
+void establecerVolumenAudio(uint8_t volumen)
+{
+    volumenAudio = constrain(volumen, 0, 100);
+    a2dp_sink.set_volume(volumenAudio);
+    Serial.printf("Volumen: %u\n", volumenAudio);
+}
+
+uint8_t obtenerVolumenAudio()
+{
+    return volumenAudio;
+}
+
+// ========== Conexión ==========
 static void on_conn_state(esp_a2d_connection_state_t state, void *)
 {
     if (state == ESP_A2D_CONNECTION_STATE_CONNECTED)
     {
-        a2dp_sink.set_volume(80); // reafirma volumen tras conectar
+        conectadoBT = true;
+        establecerVolumenAudio(volumenAudio);
         Serial.println("BT conectado");
     }
     else if (state == ESP_A2D_CONNECTION_STATE_DISCONNECTED)
     {
+        conectadoBT = false;
         Serial.println("BT desconectado");
     }
 }
 
+bool audioConectado()
+{
+    return conectadoBT;
+}
 
-void iniciarAudio(const char* nombre)
+// ========== Callback AVRCP metadata ==========
+static void on_avrc_metadata(uint8_t id, const uint8_t *text)
+{
+    if (!text || songReciente())
+        return; // SONG| tiene prioridad
+
+    portENTER_CRITICAL(&pistaMux);
+    switch (id)
+    {
+    case ESP_AVRC_MD_ATTR_TITLE:
+        infoPista.titulo = String((const char *)text);
+        break;
+    case ESP_AVRC_MD_ATTR_ARTIST:
+        infoPista.artista = String((const char *)text);
+        break;
+    case ESP_AVRC_MD_ATTR_ALBUM:
+        infoPista.album = String((const char *)text);
+        break;
+    case ESP_AVRC_MD_ATTR_PLAYING_TIME:
+    {
+        // viene en milisegundos
+        uint32_t ms = atol((const char *)text);
+        uint32_t sec = ms / 1000;
+        char buf[8];
+        snprintf(buf, sizeof(buf), "%02u:%02u", sec / 60, sec % 60);
+        infoPista.duracion = String(buf);
+        break;
+    }
+    }
+    infoPista.ultimaActualizacion = millis();
+    infoPista.valida = true;
+    portEXIT_CRITICAL(&pistaMux);
+}
+
+// ========== Parser de SONG| ==========
+void notificarSongRecibido(const String &comando)
+{
+    // Formato: SONG|<titulo>|<artista>|<actual>|<total>|<package>
+    if (!comando.startsWith("SONG|"))
+        return;
+
+    String payload = comando.substring(5); // quitar "SONG|"
+
+    // Encontrar los separadores desde la derecha (por si el título tiene |)
+    int sep[8];
+    int numSep = 0;
+    for (int i = payload.length() - 1; i >= 0 && numSep < 8; i--)
+    {
+        if (payload[i] == '|')
+        {
+            sep[numSep++] = i;
+            if (numSep == 4)
+                break; // solo necesitamos los últimos 4
+        }
+    }
+
+    // Necesitamos al menos 4 separadores: titulo|artista|actual|total|package
+    if (numSep < 4)
+        return;
+
+    // sep[0] = separador antes de package
+    // sep[1] = antes de total
+    // sep[2] = antes de actual
+    // sep[3] = antes de artista (o dentro de título si tenía |)
+
+    int posPackage = sep[0];
+    int posTotal = sep[1];
+    int posActual = sep[2];
+    int posArtista = sep[3];
+
+    portENTER_CRITICAL(&pistaMux);
+    infoPista.fuente = payload.substring(posPackage + 1);
+    infoPista.duracion = payload.substring(posTotal + 1, posPackage);
+    infoPista.tiempoActual = payload.substring(posActual + 1, posTotal);
+    infoPista.artista = payload.substring(posArtista + 1, posActual);
+    infoPista.titulo = payload.substring(0, posArtista);
+    infoPista.ultimaActualizacion = millis();
+    infoPista.valida = true;
+    portEXIT_CRITICAL(&pistaMux);
+
+    ultimoSongRecibido = millis();
+}
+
+// ========== Obtener copia thread-safe ==========
+InfoPista obtenerInfoPista()
+{
+    InfoPista copia;
+    portENTER_CRITICAL(&pistaMux);
+    copia = infoPista;
+    portEXIT_CRITICAL(&pistaMux);
+    return copia;
+}
+void actualizarEstadoReproduccion(bool reproduciendo)
+{
+    portENTER_CRITICAL(&pistaMux);
+    infoPista.reproduciendo = reproduciendo;
+    infoPista.ultimaActualizacion = millis();
+    portEXIT_CRITICAL(&pistaMux);
+}
+// ========== Inicialización ==========
+void iniciarAudio(const char *nombre)
 {
     pinMode(17, OUTPUT);
     digitalWrite(17, HIGH);
@@ -33,9 +217,7 @@ void iniciarAudio(const char* nombre)
         .dma_buf_count = 8,
         .dma_buf_len = 64,
         .use_apll = true,
-        .tx_desc_auto_clear = true
-    };
-
+        .tx_desc_auto_clear = true};
     a2dp_sink.set_i2s_config(i2s_config);
 
     i2s_pin_config_t pin_config = {
@@ -43,15 +225,175 @@ void iniciarAudio(const char* nombre)
         .bck_io_num = 26,
         .ws_io_num = 32,
         .data_out_num = 33,
-        .data_in_num = I2S_PIN_NO_CHANGE
-    };
-
+        .data_in_num = I2S_PIN_NO_CHANGE};
     a2dp_sink.set_pin_config(pin_config);
+
     a2dp_sink.set_mono_downmix(true);
     a2dp_sink.set_on_connection_state_changed(on_conn_state);
+    a2dp_sink.set_stream_reader(on_audio_data, true);
+
+    // --- Metadata por AVRCP (título, artista, álbum) ---
+    a2dp_sink.set_avrc_metadata_callback(on_avrc_metadata);
+
+    // --- Play/pause por AVRCP (apps externas) ---
+    a2dp_sink.set_on_audio_state_changed(
+        [](esp_a2d_audio_state_t state, void *ptr)
+        {
+            const char *nombre;
+            switch (state)
+            {
+            case ESP_A2D_AUDIO_STATE_STARTED:
+                nombre = "STARTED";
+                break;
+            case ESP_A2D_AUDIO_STATE_STOPPED:
+                nombre = "STOPPED";
+                break;
+            case ESP_A2D_AUDIO_STATE_REMOTE_SUSPEND:
+                nombre = "SUSPEND";
+                break;
+            default:
+                nombre = "OTRO";
+                break;
+            }
+            Serial.printf("A2DP state: %s\n", nombre);
+
+            if (songReciente())
+                return;
+
+            portENTER_CRITICAL(&pistaMux);
+            infoPista.reproduciendo = (state == ESP_A2D_AUDIO_STATE_STARTED);
+            infoPista.ultimaActualizacion = millis();
+            portEXIT_CRITICAL(&pistaMux);
+        });
 
     a2dp_sink.start(nombre);
-    a2dp_sink.set_volume(80);
+    establecerVolumenAudio(volumenAudio);
+    Serial.println("Audio A2DP iniciado (mono, FFT activo)");
+}
 
-    Serial.println("Audio A2DP iniciado en mono");
+// ========== Análisis ==========
+void activarAnalisisAudio(bool activo)
+{
+    analisisActivo = activo;
+}
+
+bool analisisAudioActivo()
+{
+    return analisisActivo;
+}
+
+const float *obtenerBandasAudio()
+{
+    return bandSuavizado;
+}
+
+// Devuelve true si se procesó una FFT nueva
+bool actualizarBandasAudio()
+{
+    if (!analisisActivo)
+        return false;
+
+    int samplesCollected = 0;
+    uint32_t inicio = millis();
+
+    while (samplesCollected < SAMPLES && (millis() - inicio) < 20)
+    {
+        portENTER_CRITICAL(&bufferMux);
+        bool hayDato = (head != tail);
+        if (hayDato)
+        {
+            vReal[samplesCollected] = (double)audioBuffer[tail];
+            vImag[samplesCollected] = 0.0;
+            tail = (tail + 1) % BUFFER_SIZE;
+        }
+        portEXIT_CRITICAL(&bufferMux);
+
+        if (hayDato)
+            samplesCollected++;
+        else
+            delay(1);
+    }
+
+    if (samplesCollected < SAMPLES)
+        return false;
+
+    // 1. FFT
+    FFT.windowing(FFT_WIN_TYP_HANN, FFT_FORWARD);
+    FFT.compute(FFT_FORWARD);
+    FFT.complexToMagnitude();
+
+    // 2. maxVal para detección de silencio (max bin)
+    double maxVal = 1.0;
+    for (int i = 1; i < (SAMPLES / 2); i++)
+    {
+        if (vReal[i] > maxVal)
+            maxVal = vReal[i];
+    }
+
+    if (maxVal < 10.0)
+    {
+        for (int i = 0; i < NUM_BANDS; i++)
+            bandSuavizado[i] *= 0.9f;
+        return true;
+    }
+
+    // 3. LIMPIAR bandValues ANTES de llenarlas
+    for (int i = 0; i < NUM_BANDS; i++)
+        bandValues[i] = 0;
+
+    // 4. Llenar bandValues desde los bins
+    for (int i = 1; i < (SAMPLES / 2); i++)
+    {
+        if (i <= 2)
+            bandValues[0] += vReal[i];
+        else if (i <= 4)
+            bandValues[1] += vReal[i];
+        else if (i <= 7)
+            bandValues[2] += vReal[i];
+        else if (i <= 11)
+            bandValues[3] += vReal[i];
+        else if (i <= 17)
+            bandValues[4] += vReal[i];
+        else if (i <= 25)
+            bandValues[5] += vReal[i];
+        else if (i <= 36)
+            bandValues[6] += vReal[i];
+        else if (i <= 50)
+            bandValues[7] += vReal[i];
+        else if (i <= 70)
+            bandValues[8] += vReal[i];
+        else if (i <= 98)
+            bandValues[9] += vReal[i];
+        else if (i <= 135)
+            bandValues[10] += vReal[i];
+        else
+            bandValues[11] += vReal[i];
+    }
+
+    // 5. maxBand (max de las bandas YA llenas)
+    double maxBand = 1.0;
+    for (int i = 0; i < NUM_BANDS; i++)
+    {
+        if (bandValues[i] > maxBand)
+            maxBand = bandValues[i];
+    }
+
+    // 6. Normalizar por maxBand + suavizar
+    for (int i = 0; i < NUM_BANDS; i++)
+    {
+        double normalized = bandValues[i] / maxBand;
+        bandSuavizado[i] = (normalized * factorSuavizado) +
+                           (bandSuavizado[i] * (1.0f - factorSuavizado));
+    }
+
+    // 7. Print
+    if (millis() - lastPrint > 500)
+    {
+        lastPrint = millis();
+        for (int i = 0; i < NUM_BANDS; i++)
+            Serial.printf("B%d:%.2f\t", i, bandSuavizado[i]);
+        Serial.println();
+    }
+
+    return true;
 }

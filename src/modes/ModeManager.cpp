@@ -5,13 +5,13 @@
 #include "../colors/colors.h"
 #include "../led/LEDController.h"
 #include "../scenes/Scenes.h"
-
+#include "../audio/AudioManager.h"
 
 void renderizarModo(
     int modoActual,
-    uint8_t& paletaIndex,
+    uint8_t &paletaIndex,
     uint8_t brilloMaster,
-    const CRGB& colorGuardado)
+    const CRGB &colorGuardado)
 {
     // ---- RENDERIZADO DE MODOS ----
     switch (modoActual)
@@ -81,6 +81,28 @@ void renderizarModo(
     case 7: // COLOR MANUAL
         fill_solid(leds, NUM_LEDS, colorGuardado);
         break;
+    case 8: // VISUALIZADOR DE AUDIO (12 bandas)
+    {
+        if (actualizarBandasAudio())
+        {
+            const float *bandas = obtenerBandasAudio();
+            int ledsPerBand = NUM_LEDS / NUM_BANDS_AUDIO;
+            fill_solid(leds, NUM_LEDS, CRGB::Black);
+
+            for (int b = 0; b < NUM_BANDS_AUDIO; b++)
+            {
+                int numActive = round(bandas[b] * ledsPerBand);
+                if (numActive > ledsPerBand)
+                    numActive = ledsPerBand;
+                int startIdx = b * ledsPerBand;
+                for (int j = 0; j < numActive; j++)
+                {
+                    leds[startIdx + j] = CHSV(b * (255 / NUM_BANDS_AUDIO), 255, 255);
+                }
+            }
+        }
+        break;
+    }
 
     case 99: // ESCENA PERSONALIZADA
         renderizarEscena(brilloMaster, paletaIndex);

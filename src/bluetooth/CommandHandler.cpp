@@ -11,6 +11,7 @@
 #include "../scenes/Scenes.h"
 #include "../settings/Settings.h"
 #include "../colors/colors.h"
+#include "../audio/AudioManager.h"
 
 // ---- COMANDOS DEL PROTOCOLO ----
 static const String CMD_BRIGHTNESS = "BRILLO|";
@@ -76,6 +77,11 @@ ResultadoComandoBluetooth procesarComandoBluetooth(
         modoActual = 7;
         colorManual = true;
     }
+    else if (comando == "8")
+    {
+        modoActual = 8;
+        colorManual = false;
+    }
 
     // ---- BRILLO ----
     else if (comando.startsWith(CMD_BRIGHTNESS))
@@ -135,7 +141,9 @@ ResultadoComandoBluetooth procesarComandoBluetooth(
     // ---- ESTADO MUSICAL ----
     else if (comando.startsWith(CMD_VOLUME))
     {
-        volumenActual = comando.substring(CMD_VOLUME.length()).toInt();
+        int vol = comando.substring(CMD_VOLUME.length()).toInt();
+        establecerVolumenAudio(vol);
+        volumenActual = vol; // mantener por compatibilidad
 
         Serial.print("Volumen: ");
         Serial.println(volumenActual);
@@ -143,17 +151,24 @@ ResultadoComandoBluetooth procesarComandoBluetooth(
     else if (comando == CMD_PLAY)
     {
         musicaReproduciendo = true;
+        actualizarEstadoReproduccion(true); // ← NUEVO
         Serial.println("PLAY");
     }
     else if (comando == CMD_PAUSE)
     {
         musicaReproduciendo = false;
+        actualizarEstadoReproduccion(false); // ← NUEVO
         Serial.println("PAUSE");
     }
     else if (comando.startsWith(CMD_SONG))
     {
-        String datos = comando.substring(CMD_SONG.length());
-        Serial.println("Cancion recibida: " + datos);
+        notificarSongRecibido(comando); // parsea y guarda en infoPista
+
+        InfoPista p = obtenerInfoPista();
+        Serial.printf("Pista: %s - %s [%s/%s] (%s)\n",
+                      p.titulo.c_str(), p.artista.c_str(),
+                      p.tiempoActual.c_str(), p.duracion.c_str(),
+                      p.fuente.c_str());
     }
 
     // ---- ESCENAS PERSONALIZADAS ----
@@ -187,6 +202,7 @@ ResultadoComandoBluetooth procesarComandoBluetooth(
         comando == "2" || comando == "3" ||
         comando == "4" || comando == "5" ||
         comando == "6" || comando == "7" ||
+        comando == "8" ||
         comando.startsWith(CMD_BRIGHTNESS) ||
         comando.startsWith(CMD_SCENE) ||
         colorManual)
