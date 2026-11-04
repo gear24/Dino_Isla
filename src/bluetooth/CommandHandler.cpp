@@ -23,6 +23,8 @@ static const String CMD_PLAY = "PLAY";
 static const String CMD_PAUSE = "PAUSE";
 static const String CMD_SONG = "SONG|";
 static const String CMD_SCENE = "ESCENA|";
+static const String CMD_BATTERY_FORCE = "BATTERY_FORCE";
+
 
 static const String MSG_INFO = "INFO|";
 
@@ -91,30 +93,32 @@ ResultadoComandoBluetooth procesarComandoBluetooth(
     // ---- BATERÍA ----
     else if (comando == CMD_BATTERY)
     {
-        FastLED.setBrightness(0);
-        FastLED.show();
+        // Lee del cache. NO hace dark read. Sin flash.
+        // El cache se refresca cada 60s automáticamente.
+        EstadoBateria bat = obtenerEstadoBateria();
 
-        delay(15);
-
-        long suma = 0;
-
-        for (int i = 0; i < 15; i++)
+        if (!bat.valida)
         {
-            suma += analogRead(BATTERY_PIN);
+            // Primera petición antes de t=60: forzar UNA vez
+            // (solo si el cache está vacío)
+            actualizarBateriaForzada();
+            bat = obtenerEstadoBateria();
         }
 
-        FastLED.setBrightness(obtenerBrilloReal(brilloMaster));
-        FastLED.show();
-
-        int bateriaRaw = suma / 15;
-        float voltajeBateria = bateriaRaw * (3.909 / 2167.0);
-        int porcentaje = obtenerPorcentajeBateria(voltajeBateria);
-
-        enviarBluetooth("BATTERY|" + String(porcentaje));
-        enviarBluetooth(
-            "BATINFO|" + String(bateriaRaw) + "|" +
-            String(voltajeBateria, 3));
-
+        enviarBluetooth("BATTERY|" + String(bat.porcentaje));
+        enviarBluetooth("BATINFO|" + String(bat.raw) + "|" +
+                        String(bat.voltaje, 3));
+        return FINALIZAR_LOOP;
+    }
+    // ---- BATERÍA FORZADA ----
+    else if (comando == CMD_BATTERY_FORCE)
+    {
+        // Forzar lectura de batería y actualizar cache
+        actualizarBateriaForzada();
+        EstadoBateria bat = obtenerEstadoBateria();
+        enviarBluetooth("BATTERY|" + String(bat.porcentaje));
+        enviarBluetooth("BATINFO|" + String(bat.raw) + "|" +
+                        String(bat.voltaje, 3));
         return FINALIZAR_LOOP;
     }
 

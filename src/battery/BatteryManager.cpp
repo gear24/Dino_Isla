@@ -37,19 +37,37 @@ int leerPorcentajeBateria()
     return obtenerPorcentajeBateria(v);
 }
 
-// Dark read: apaga LEDs brevemente para evitar ruido de PWM en ADC
+// Lee 64 muestras y devuelve la mediana (robusta a ruido PWM)
+static int leerADCMuestrasMedianas()
+{
+    constexpr int N = 64;
+    int muestras[N];
+    for (int i = 0; i < N; i++)
+        muestras[i] = analogRead(BATTERY_PIN);
+
+    // Insertion sort (N pequeño, no importa rendimiento)
+    for (int i = 1; i < N; i++)
+    {
+        int v = muestras[i];
+        int j = i - 1;
+        while (j >= 0 && muestras[j] > v)
+        {
+            muestras[j + 1] = muestras[j];
+            j--;
+        }
+        muestras[j + 1] = v;
+    }
+    return muestras[N / 2]; // mediana
+}
+
 static void leerBateriaDark()
 {
-    FastLED.setBrightness(0);
+    // Brillo casi invisible pero mantiene la fuente cargada
+    FastLED.setBrightness(2);
     FastLED.show();
-    delay(5);
+    delayMicroseconds(3000); // 3ms para estabilizar el riel
 
-    long suma = 0;
-    for (int i = 0; i < 15; i++) suma += analogRead(BATTERY_PIN);
-
-    // NO show() aquí: el próximo render de main loop restaura
-
-    int raw = suma / 15;
+    int raw = leerADCMuestrasMedianas();
     float v = raw * (3.909f / 2167.0f);
 
     estadoBateria.raw = raw;
@@ -59,7 +77,8 @@ static void leerBateriaDark()
     estadoBateria.valida = true;
     ultimaActualizacion = millis();
 
-    Serial.printf("Batería: %d%% (%.3fV)\n", estadoBateria.porcentaje, v);
+    Serial.printf("Batería: %d%% (%.3fV) [mediana de 64]\n",
+                  estadoBateria.porcentaje, v);
 }
 
 EstadoBateria obtenerEstadoBateria()

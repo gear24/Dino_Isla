@@ -82,11 +82,7 @@ void loop()
 
             int porcentaje = leerPorcentajeBateria(); // 15 lecturas, correcto
             Serial.printf("Batería: %d%%\n", porcentaje);
-            EstadoBateria bat = obtenerEstadoBateria();
-            if (bat.valida)
-                Serial.printf("Batería cache: %d%% (%.3fV, hace %lus)\n",
-                              bat.porcentaje, bat.voltaje,
-                              (millis() - bat.ultimaLectura) / 1000);
+
 
             // Serial.print("RAW: ");
             // Serial.print(bateriaRaw);
