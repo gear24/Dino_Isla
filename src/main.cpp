@@ -71,6 +71,7 @@ void loop()
     actualizarMonitorSerie(modoActual, colorManual);
 
     // ---- BLUETOOTH (CELULAR) 📱 ----
+    actualizarEstadoBluetooth(); 
 
     if (bluetoothDisponible())
     {
