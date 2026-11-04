@@ -16,6 +16,4 @@ ResultadoComandoBluetooth procesarComandoBluetooth(
     int& modoActual,
     bool& colorManual,
     uint8_t& brilloMaster,
-    CRGB& colorGuardado,
-    int& volumenActual,
-    bool& musicaReproduciendo);
+    CRGB& colorGuardado);

@@ -26,10 +26,8 @@ unsigned long ultimoFrame = 0; // Control de refresco visual constante
 
 const String MSG_ACK = "ACK|";
 
-int volumenActual = 0;
-bool musicaReproduciendo = false;
 
-//Luz Panza
+// Luz Panza
 bool panzaEstado = false;
 
 void setup()
@@ -71,7 +69,7 @@ void loop()
     actualizarMonitorSerie(modoActual, colorManual);
 
     // ---- BLUETOOTH (CELULAR) 📱 ----
-    actualizarEstadoBluetooth(); 
+    actualizarEstadoBluetooth();
 
     if (bluetoothDisponible())
     {
@@ -82,15 +80,20 @@ void loop()
             Serial.print("BT: ");
             Serial.println(comando);
 
-            int bateriaRaw = analogRead(BATTERY_PIN);
-            float voltajeBateria = bateriaRaw * (3.909 / 2167.0);
+            int porcentaje = leerPorcentajeBateria(); // 15 lecturas, correcto
+            Serial.printf("Batería: %d%%\n", porcentaje);
+            EstadoBateria bat = obtenerEstadoBateria();
+            if (bat.valida)
+                Serial.printf("Batería cache: %d%% (%.3fV, hace %lus)\n",
+                              bat.porcentaje, bat.voltaje,
+                              (millis() - bat.ultimaLectura) / 1000);
 
-            Serial.print("RAW: ");
-            Serial.print(bateriaRaw);
-            Serial.print(" | Voltaje: ");
-            Serial.print(voltajeBateria, 3);
-            Serial.print(" | Porcentaje: ");
-            Serial.println(obtenerPorcentajeBateria(voltajeBateria));
+            // Serial.print("RAW: ");
+            // Serial.print(bateriaRaw);
+            // Serial.print(" | Voltaje: ");
+            // Serial.print(voltajeBateria, 3);
+            // Serial.print(" | Porcentaje: ");
+            // Serial.println(obtenerPorcentajeBateria(voltajeBateria));
 
             ResultadoComandoBluetooth resultado =
                 procesarComandoBluetooth(
@@ -98,9 +101,7 @@ void loop()
                     modoActual,
                     colorManual,
                     brilloMaster,
-                    colorGuardado,
-                    volumenActual,
-                    musicaReproduciendo);
+                    colorGuardado);
 
             if (resultado == FINALIZAR_LOOP)
             {
@@ -120,6 +121,8 @@ void loop()
         return;
     }
     ultimoFrame = millis();
+    // ---- BATERÍA (cache periódico para TFT) ----
+    actualizarBateriaPeriodica();
 
     // ---- LÓGICA DE MODOS ----
     renderizarModo(

@@ -31,9 +31,7 @@ ResultadoComandoBluetooth procesarComandoBluetooth(
     int &modoActual,
     bool &colorManual,
     uint8_t &brilloMaster,
-    CRGB &colorGuardado,
-    int &volumenActual,
-    bool &musicaReproduciendo)
+    CRGB &colorGuardado)
 {
     // ---- MODOS PREDEFINIDOS ----
     if (comando == "0")
@@ -143,21 +141,16 @@ ResultadoComandoBluetooth procesarComandoBluetooth(
     {
         int vol = comando.substring(CMD_VOLUME.length()).toInt();
         establecerVolumenAudio(vol);
-        volumenActual = vol; // mantener por compatibilidad
-
-        Serial.print("Volumen: ");
-        Serial.println(volumenActual);
+        Serial.printf("Volumen: %d\n", vol);
     }
     else if (comando == CMD_PLAY)
     {
-        musicaReproduciendo = true;
-        actualizarEstadoReproduccion(true); // ← NUEVO
+        actualizarEstadoReproduccion(true);
         Serial.println("PLAY");
     }
     else if (comando == CMD_PAUSE)
     {
-        musicaReproduciendo = false;
-        actualizarEstadoReproduccion(false); // ← NUEVO
+        actualizarEstadoReproduccion(false);
         Serial.println("PAUSE");
     }
     else if (comando.startsWith(CMD_SONG))

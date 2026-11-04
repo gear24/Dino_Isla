@@ -1,6 +1,10 @@
-
 #include "BatteryManager.h"
 #include "./config/config.h"
+#include <FastLED.h>
+
+static EstadoBateria estadoBateria = {0, 0.0f, 0, 0, false};
+static uint32_t ultimaActualizacion = 0;
+static constexpr uint32_t INTERVALO_MS = 60000; // 60s
 
 void iniciarBateria()
 {
@@ -21,21 +25,58 @@ int obtenerPorcentajeBateria(float voltaje)
     if (voltaje >= 3.50) return 20;
     if (voltaje >= 3.40) return 10;
     if (voltaje >= 3.30) return 5;
-
     return 0;
 }
 
 int leerPorcentajeBateria()
 {
     long suma = 0;
+    for (int i = 0; i < 15; i++) suma += analogRead(BATTERY_PIN);
+    int raw = suma / 15;
+    float v = raw * (3.909f / 2167.0f);
+    return obtenerPorcentajeBateria(v);
+}
 
-    for (int i = 0; i < 15; i++)
-    {
-        suma += analogRead(BATTERY_PIN);
-    }
+// Dark read: apaga LEDs brevemente para evitar ruido de PWM en ADC
+static void leerBateriaDark()
+{
+    FastLED.setBrightness(0);
+    FastLED.show();
+    delay(5);
 
-    int bateriaRaw = suma / 15;
-    float voltaje = bateriaRaw * (3.909f / 2167.0f);
+    long suma = 0;
+    for (int i = 0; i < 15; i++) suma += analogRead(BATTERY_PIN);
 
-    return obtenerPorcentajeBateria(voltaje);
+    // NO show() aquí: el próximo render de main loop restaura
+
+    int raw = suma / 15;
+    float v = raw * (3.909f / 2167.0f);
+
+    estadoBateria.raw = raw;
+    estadoBateria.voltaje = v;
+    estadoBateria.porcentaje = obtenerPorcentajeBateria(v);
+    estadoBateria.ultimaLectura = millis();
+    estadoBateria.valida = true;
+    ultimaActualizacion = millis();
+
+    Serial.printf("Batería: %d%% (%.3fV)\n", estadoBateria.porcentaje, v);
+}
+
+EstadoBateria obtenerEstadoBateria()
+{
+    return estadoBateria;
+}
+
+void actualizarBateriaPeriodica()
+{
+    uint32_t ahora = millis();
+    if (ahora < 10000) return; // primeros 10s: estabilización
+    if (estadoBateria.valida && (ahora - ultimaActualizacion < INTERVALO_MS))
+        return;
+    leerBateriaDark();
+}
+
+void actualizarBateriaForzada()
+{
+    leerBateriaDark();
 }
