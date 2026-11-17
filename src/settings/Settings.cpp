@@ -50,3 +50,13 @@ void cargarEstadoLuz(
     color.g = prefs.getUChar("verde", 50);
     color.b = prefs.getUChar("azul", 110);
 }
+
+bool obtenerAutoFiesta()
+{
+    return prefs.getBool("autoFiesta", true);  // default: ON
+}
+
+void guardarAutoFiesta(bool activo)
+{
+    prefs.putBool("autoFiesta", activo);
+}

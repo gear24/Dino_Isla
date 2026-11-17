@@ -9,7 +9,7 @@ void actualizarMonitorSerie(int& modoActual, bool& colorManual)
     {
         char entrada = Serial.read();
 
-        if (entrada >= '0' && entrada <= '8')
+        if (entrada >= '0' && entrada <= '9')
         {
             modoActual = entrada - '0';
             colorManual = false;

@@ -6,15 +6,18 @@
 
 void iniciarConfiguracion();
 String obtenerNombreDino();
-void guardarNombreDino(const String& nombre);
+void guardarNombreDino(const String &nombre);
 void guardarEstadoLuz(
     int modo,
     uint8_t brillo,
     bool esColorManual,
-    const CRGB& color);
+    const CRGB &color);
 
 void cargarEstadoLuz(
-    int& modo,
-    uint8_t& brillo,
-    bool& esColorManual,
-    CRGB& color);
+    int &modo,
+    uint8_t &brillo,
+    bool &esColorManual,
+    CRGB &color);
+
+bool obtenerAutoFiesta();
+void guardarAutoFiesta(bool activo);

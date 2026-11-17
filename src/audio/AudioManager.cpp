@@ -36,14 +36,27 @@ static uint32_t lastPrint = 0;
 // ========== Metadata ==========
 static InfoPista infoPista;
 static portMUX_TYPE pistaMux = portMUX_INITIALIZER_UNLOCKED;
+static volatile uint32_t ultimoAudioSignificativo = 0;
 
 static uint32_t ultimoSongRecibido = 0;
 static const uint32_t VENTANA_SONG_MS = 5000; // 5s: SONG| manda sobre AVRCP
 
+// Buffer para formatear el log de AVRCP (no interfiere con infoPista)
+static String avrcpTitulo = "";
+static String avrcpArtista = "";
+static String avrcpAlbum = "";
+static uint32_t avrcpTrackNum = 0;
+static uint32_t avrcpTotalTracks = 0;
+static bool avrcpPendingPrint = false;
+static uint32_t avrcpLastUpdate = 0;
 static bool songReciente()
 {
     return (millis() - ultimoSongRecibido) < VENTANA_SONG_MS;
 }
+
+// ========== Eventos de auto-fiesta ==========
+static volatile bool flagMusicaIniciada = false;
+static volatile bool flagMusicaDetenida = false;
 
 // ========== Callback de audio ==========
 static void on_audio_data(const uint8_t *data, uint32_t len)
@@ -57,6 +70,12 @@ static void on_audio_data(const uint8_t *data, uint32_t len)
         int16_t mono = (static_cast<int32_t>(pcm[i * 2]) +
                         static_cast<int32_t>(pcm[i * 2 + 1])) /
                        2;
+
+        // Detección de audio significativo (sin FFT)
+        // TODO: ajustar umbral según el volumen a probablemente 100
+        if (abs(mono) > 200) // umbral: música normal supera ±1000
+            ultimoAudioSignificativo = millis();
+
         uint16_t nextHead = (head + 1) % BUFFER_SIZE;
         if (nextHead != tail)
         {
@@ -104,24 +123,52 @@ bool audioConectado()
 // ========== Callback AVRCP metadata ==========
 static void on_avrc_metadata(uint8_t id, const uint8_t *text)
 {
-    if (!text || songReciente())
-        return; // SONG| tiene prioridad
+    if (!text)
+        return;
+
+    String s = (const char *)text;
+
+    // --- Acumular para el log ---
+    switch (id)
+    {
+    case ESP_AVRC_MD_ATTR_TITLE:
+        avrcpTitulo = s;
+        break;
+    case ESP_AVRC_MD_ATTR_ARTIST:
+        avrcpArtista = s;
+        break;
+    case ESP_AVRC_MD_ATTR_ALBUM:
+        avrcpAlbum = s;
+        break;
+    case ESP_AVRC_MD_ATTR_TRACK_NUM:
+        avrcpTrackNum = s.toInt();
+        break;
+    case ESP_AVRC_MD_ATTR_NUM_TRACKS:
+        avrcpTotalTracks = s.toInt();
+        break;
+    }
+
+    avrcpPendingPrint = true;
+    avrcpLastUpdate = millis();
+
+    // --- Lo demás igual que antes ---
+    if (songReciente())
+        return;
 
     portENTER_CRITICAL(&pistaMux);
     switch (id)
     {
     case ESP_AVRC_MD_ATTR_TITLE:
-        infoPista.titulo = String((const char *)text);
+        infoPista.titulo = s;
         break;
     case ESP_AVRC_MD_ATTR_ARTIST:
-        infoPista.artista = String((const char *)text);
+        infoPista.artista = s;
         break;
     case ESP_AVRC_MD_ATTR_ALBUM:
-        infoPista.album = String((const char *)text);
+        infoPista.album = s;
         break;
     case ESP_AVRC_MD_ATTR_PLAYING_TIME:
     {
-        // viene en milisegundos
         uint32_t ms = atol((const char *)text);
         uint32_t sec = ms / 1000;
         char buf[8];
@@ -203,9 +250,9 @@ void actualizarEstadoReproduccion(bool reproduciendo)
 // ========== Inicialización ==========
 void iniciarAudio(const char *nombre)
 {
-    pinMode(17, OUTPUT);
-    digitalWrite(17, HIGH);
-    delay(10);
+    //pinMode(17, OUTPUT);
+    //digitalWrite(17, HIGH);
+    //delay(10);
 
     i2s_config_t i2s_config = {
         .mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX),
@@ -222,9 +269,9 @@ void iniciarAudio(const char *nombre)
 
     i2s_pin_config_t pin_config = {
         .mck_io_num = I2S_PIN_NO_CHANGE,
-        .bck_io_num = 26,
-        .ws_io_num = 32,
-        .data_out_num = 33,
+        .bck_io_num = 22,  // GPIO 22 → BCLK
+        .ws_io_num = 21,   // GPIO 21 → LRC/WS
+        .data_out_num = 4, // GPIO 4  → DIN
         .data_in_num = I2S_PIN_NO_CHANGE};
     a2dp_sink.set_pin_config(pin_config);
 
@@ -257,6 +304,18 @@ void iniciarAudio(const char *nombre)
             }
             Serial.printf("A2DP state: %s\n", nombre);
 
+            // ✅ PRIMERO: flags (son del stream real, no de la app)
+            if (state == ESP_A2D_AUDIO_STATE_STARTED)
+            {
+                flagMusicaIniciada = true;
+                flagMusicaDetenida = false;
+            }
+            else
+            {
+                flagMusicaDetenida = true;
+            }
+
+            // ✅ DESPUÉS: filtro solo para infoPista (metadata)
             if (songReciente())
                 return;
 
@@ -271,6 +330,24 @@ void iniciarAudio(const char *nombre)
     Serial.println("Audio A2DP iniciado (mono, FFT activo)");
 }
 
+// ========== APIs para consumir eventos de música ==========
+bool consumirMusicaIniciada()
+{
+    portENTER_CRITICAL(&pistaMux);
+    bool v = flagMusicaIniciada;
+    flagMusicaIniciada = false;
+    portEXIT_CRITICAL(&pistaMux);
+    return v;
+}
+
+bool musicaDetenida()
+{
+    portENTER_CRITICAL(&pistaMux);
+    bool v = flagMusicaDetenida;
+    flagMusicaDetenida = false; // Opcional: limpiar bandera al leerla igual que la otra
+    portEXIT_CRITICAL(&pistaMux);
+    return v;
+}
 // ========== Análisis ==========
 void activarAnalisisAudio(bool activo)
 {
@@ -396,4 +473,29 @@ bool actualizarBandasAudio()
     }
 
     return true;
+}
+bool musicaRealmenteDetenida()
+{
+    return (millis() - ultimoAudioSignificativo) > 3000; // 3s sin audio
+}
+
+void imprimirMetadataAVRCP()
+{
+    if (!avrcpPendingPrint)
+        return;
+    if (millis() - avrcpLastUpdate < 200)
+        return; // esperar 200ms sin updates
+
+    avrcpPendingPrint = false;
+
+    Serial.printf("\n♪ %s\n", avrcpTitulo.c_str());
+    Serial.printf("   %s", avrcpArtista.c_str());
+
+    if (avrcpAlbum.length() > 0 && avrcpAlbum != avrcpTitulo)
+        Serial.printf(" • %s", avrcpAlbum.c_str());
+
+    if (avrcpTotalTracks > 0)
+        Serial.printf(" [%u/%u]", avrcpTrackNum, avrcpTotalTracks);
+
+    Serial.println();
 }

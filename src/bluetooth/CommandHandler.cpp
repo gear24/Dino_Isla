@@ -24,7 +24,7 @@ static const String CMD_PAUSE = "PAUSE";
 static const String CMD_SONG = "SONG|";
 static const String CMD_SCENE = "ESCENA|";
 static const String CMD_BATTERY_FORCE = "BATTERY_FORCE";
-
+static const String CMD_AUTOFIESTA = "AUTOFIESTA|";
 
 static const String MSG_INFO = "INFO|";
 
@@ -80,6 +80,11 @@ ResultadoComandoBluetooth procesarComandoBluetooth(
     else if (comando == "8")
     {
         modoActual = 8;
+        colorManual = false;
+    }
+    else if (comando == "9")
+    {
+        modoActual = 9;
         colorManual = false;
     }
 
@@ -168,6 +173,14 @@ ResultadoComandoBluetooth procesarComandoBluetooth(
                       p.fuente.c_str());
     }
 
+    else if (comando.startsWith(CMD_AUTOFIESTA))
+    {
+        bool activo = comando.substring(CMD_AUTOFIESTA.length()).toInt() == 1;
+        guardarAutoFiesta(activo);
+        enviarBluetooth("AUTOFIESTA|" + String(activo ? 1 : 0));
+        Serial.printf("Auto-fiesta: %s\n", activo ? "ON" : "OFF");
+    }
+
     // ---- ESCENAS PERSONALIZADAS ----
     else if (comando.startsWith(CMD_SCENE))
     {
@@ -199,7 +212,7 @@ ResultadoComandoBluetooth procesarComandoBluetooth(
         comando == "2" || comando == "3" ||
         comando == "4" || comando == "5" ||
         comando == "6" || comando == "7" ||
-        comando == "8" ||
+        comando == "8" || comando == "9" ||
         comando.startsWith(CMD_BRIGHTNESS) ||
         comando.startsWith(CMD_SCENE) ||
         colorManual)

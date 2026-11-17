@@ -50,5 +50,11 @@ void actualizarEstadoReproduccion(bool reproduciendo);
 InfoPista obtenerInfoPista();
 void notificarSongRecibido(const String &comando);
 void actualizarEstadoReproduccion(bool reproduciendo);
+bool musicaRealmenteDetenida();
+void imprimirMetadataAVRCP();
+
+// Eventos para auto-fiesta
+bool consumirMusicaIniciada();  // true UNA vez cuando A2DP STARTED
+bool musicaDetenida();          // estado actual
 
 #endif

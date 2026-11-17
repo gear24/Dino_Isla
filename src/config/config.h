@@ -15,4 +15,4 @@
 // Touch 2: panza del Dino
 #define TOUCH_PANZA_PIN 27
 // aca cambias el numero de modos, si agregas uno nuevo, acordate de cambiarlo en el TouchManager.cpp
-#define NUM_MODOS 9   // 0..8
+#define NUM_MODOS 10  // 0..9 (9 = fiesta)

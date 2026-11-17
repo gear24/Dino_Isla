@@ -29,7 +29,7 @@ void actualizarTouch(int& modoActual, bool& colorManual)
 
         modoActual++;
 
-        if (modoActual > NUM_MODOS)
+        if (modoActual >= NUM_MODOS)
             modoActual = 0;
 
         colorManual = false;

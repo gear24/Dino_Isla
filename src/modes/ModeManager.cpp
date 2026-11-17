@@ -6,6 +6,7 @@
 #include "../led/LEDController.h"
 #include "../scenes/Scenes.h"
 #include "../audio/AudioManager.h"
+#include "../audio/BeatDetector.h"
 
 void renderizarModo(
     int modoActual,
@@ -99,6 +100,41 @@ void renderizarModo(
                 {
                     leds[startIdx + j] = CHSV(b * (255 / NUM_BANDS_AUDIO), 255, 255);
                 }
+            }
+        }
+        break;
+    }
+    case 9: // MODO FIESTA
+    {
+        if (actualizarBandasAudio())
+            actualizarBeatDetector(obtenerBandasAudio(), NUM_BANDS_AUDIO);
+
+        BeatInfo beat = obtenerBeatInfo();
+        const float *bandas = obtenerBandasAudio();
+
+        if (beat.beatDetectado)
+        {
+            FastLED.setBrightness(255); // boost temporal
+        }
+        else if (beat.msDesdeUltimoBeat < 150)
+        {
+            uint8_t fade = map(beat.msDesdeUltimoBeat, 0, 150,
+                               255, obtenerBrilloReal(brilloMaster));
+            FastLED.setBrightness(fade);
+        }
+        else
+        {
+            // Patrón base: bandas con saturación alta
+            fill_solid(leds, NUM_LEDS, CRGB::Black);
+            int ledsPorBanda = NUM_LEDS / NUM_BANDS_AUDIO;
+            for (int b = 0; b < NUM_BANDS_AUDIO; b++)
+            {
+                int numActive = round(bandas[b] * ledsPorBanda);
+                if (numActive > ledsPorBanda)
+                    numActive = ledsPorBanda;
+                int startIdx = b * ledsPorBanda;
+                for (int j = 0; j < numActive; j++)
+                    leds[startIdx + j] = CHSV(b * (255 / NUM_BANDS_AUDIO), 255, 255);
             }
         }
         break;

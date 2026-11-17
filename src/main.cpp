@@ -13,6 +13,7 @@
 #include "./modes/ModeManager.h"
 #include "./serial/SerialManager.h"
 #include "./audio/AudioManager.h"
+#include "./audio/BeatDetector.h"
 
 int modoActual = 0;
 uint8_t paletaIndex = 0;
@@ -25,7 +26,13 @@ uint8_t brilloMaster = 100;
 unsigned long ultimoFrame = 0; // Control de refresco visual constante
 
 const String MSG_ACK = "ACK|";
-
+static int modoAnteriorFiesta = 0;
+static uint32_t inicioPausaFiesta = 0;
+static constexpr uint32_t PAUSA_FIESTA_MS = 5000;
+static uint32_t audioStartedEn = 0;
+static bool audioActivo = false;
+static bool audioYaEstabaFiesta = false;
+static bool cambioAutomaticoPendiente = false;
 
 // Luz Panza
 bool panzaEstado = false;
@@ -45,6 +52,7 @@ void setup()
     iniciarBluetooth(obtenerNombreDino());
     Serial.println("Iniciando A2DP...");
     iniciarAudio(obtenerNombreDino().c_str());
+    iniciarBeatDetector();
     iniciarLEDs();
     iniciarTouch();
 }
@@ -83,7 +91,6 @@ void loop()
             int porcentaje = leerPorcentajeBateria(); // 15 lecturas, correcto
             Serial.printf("Batería: %d%%\n", porcentaje);
 
-
             // Serial.print("RAW: ");
             // Serial.print(bateriaRaw);
             // Serial.print(" | Voltaje: ");
@@ -119,6 +126,77 @@ void loop()
     ultimoFrame = millis();
     // ---- BATERÍA (cache periódico para TFT) ----
     actualizarBateriaPeriodica();
+    imprimirMetadataAVRCP();
+
+    // ---- AUTO-FIESTA ----
+    // ---- AUTO-FIESTA (silencio real, no AVRCP) ----
+    static bool audioRealActivo = false;
+    static uint32_t audioRealStartedEn = 0;
+    static int modoAnteriorLoop = 0;
+    static uint32_t ultimoCambioManual = 0;
+    static constexpr uint32_t COOLDOWN_MANUAL_MS = 30000; // 30s
+
+    bool realmenteDetenida = musicaRealmenteDetenida();
+
+    // Detectar cambio manual (touch o BT) para cooldown
+    if (modoActual != modoAnteriorLoop)
+    {
+        if (!cambioAutomaticoPendiente && modoActual != 9 && modoActual != 0)
+        {
+            ultimoCambioManual = millis();
+            Serial.println("Cambio manual detectado, cooldown 30s");
+        }
+        cambioAutomaticoPendiente = false;
+        modoAnteriorLoop = modoActual;
+    }
+
+    // Detectar audio real (silencio-based)
+    if (!realmenteDetenida && !audioRealActivo)
+    {
+        audioRealActivo = true;
+        audioRealStartedEn = millis();
+        Serial.println("Audio real detectado");
+    }
+    else if (realmenteDetenida && audioRealActivo)
+    {
+        audioRealActivo = false;
+        Serial.println("Audio real detenido");
+    }
+
+    // Auto-fiesta: solo con audio real 5s+ y cooldown expirado
+    bool enCooldown = (millis() - ultimoCambioManual < COOLDOWN_MANUAL_MS);
+
+    if (audioRealActivo &&
+        (millis() - audioRealStartedEn > 5000) &&
+        !enCooldown &&
+        obtenerAutoFiesta() &&
+        modoActual != 9 && modoActual != 0)
+    {
+        modoAnteriorFiesta = modoActual;
+        modoActual = 9;
+        cambioAutomaticoPendiente = true;
+        guardarEstadoLuz(modoActual, brilloMaster, colorManual, colorGuardado);
+        Serial.println("Auto-fiesta: activado");
+    }
+
+    // Volver si silencio real por 10s+
+    if (modoActual == 9 && realmenteDetenida)
+    {
+        if (inicioPausaFiesta == 0)
+            inicioPausaFiesta = millis();
+        else if (millis() - inicioPausaFiesta > PAUSA_FIESTA_MS)
+        {
+            modoActual = modoAnteriorFiesta;
+            inicioPausaFiesta = 0;
+            cambioAutomaticoPendiente = true;
+            guardarEstadoLuz(modoActual, brilloMaster, colorManual, colorGuardado);
+            Serial.println("Auto-fiesta: volver al modo anterior");
+        }
+    }
+    else if (modoActual != 9)
+    {
+        inicioPausaFiesta = 0;
+    }
 
     // ---- LÓGICA DE MODOS ----
     renderizarModo(
