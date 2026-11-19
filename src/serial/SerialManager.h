@@ -1,4 +1,6 @@
-
 #pragma once
+#include <Arduino.h>
 
-void actualizarMonitorSerie(int& modoActual, bool& colorManual);
+void actualizarMonitorSerie();
+bool serialDisponible();
+String leerComandoSerial();

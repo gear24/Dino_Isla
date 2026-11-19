@@ -21,3 +21,6 @@ void cargarEstadoLuz(
 
 bool obtenerAutoFiesta();
 void guardarAutoFiesta(bool activo);
+
+uint8_t obtenerFiestaStyle();
+void guardarFiestaStyle(uint8_t style);

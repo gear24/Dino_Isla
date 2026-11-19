@@ -73,7 +73,7 @@ static void on_audio_data(const uint8_t *data, uint32_t len)
 
         // Detección de audio significativo (sin FFT)
         // TODO: ajustar umbral según el volumen a probablemente 100
-        if (abs(mono) > 200) // umbral: música normal supera ±1000
+        if (abs(mono) > 100) // umbral: música normal supera ±1000
             ultimoAudioSignificativo = millis();
 
         uint16_t nextHead = (head + 1) % BUFFER_SIZE;
@@ -476,7 +476,7 @@ bool actualizarBandasAudio()
 }
 bool musicaRealmenteDetenida()
 {
-    return (millis() - ultimoAudioSignificativo) > 3000; // 3s sin audio
+    return (millis() - ultimoAudioSignificativo) > 4000; // 3s sin audio
 }
 
 void imprimirMetadataAVRCP()

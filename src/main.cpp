@@ -74,8 +74,32 @@ void loop()
     actualizarTouchPanza(panzaEstado);
 
     // ---- MONITOR SERIE (CABLE) ----
-    actualizarMonitorSerie(modoActual, colorManual);
+    // ---- MONITOR SERIE (CABLE) ----
+    if (serialDisponible())
+    {
+        String comando = leerComandoSerial();
 
+        if (comando.length() > 0)
+        {
+            Serial.print("USB: ");
+            Serial.println(comando);
+
+            ResultadoComandoBluetooth resultado =
+                procesarComandoBluetooth(
+                    comando,
+                    modoActual,
+                    colorManual,
+                    brilloMaster,
+                    colorGuardado);
+
+            if (resultado == FINALIZAR_LOOP)
+            {
+                return;
+            }
+
+            Serial.println("ACK|" + comando);
+        }
+    }
     // ---- BLUETOOTH (CELULAR) 📱 ----
     actualizarEstadoBluetooth();
 
@@ -141,7 +165,7 @@ void loop()
     // Detectar cambio manual (touch o BT) para cooldown
     if (modoActual != modoAnteriorLoop)
     {
-        if (!cambioAutomaticoPendiente && modoActual != 9 && modoActual != 0)
+        if (!cambioAutomaticoPendiente && modoActual != 8 && modoActual != 0)
         {
             ultimoCambioManual = millis();
             Serial.println("Cambio manual detectado, cooldown 30s");
@@ -170,17 +194,17 @@ void loop()
         (millis() - audioRealStartedEn > 5000) &&
         !enCooldown &&
         obtenerAutoFiesta() &&
-        modoActual != 9 && modoActual != 0)
+        modoActual != 8 && modoActual != 0)
     {
         modoAnteriorFiesta = modoActual;
-        modoActual = 9;
+        modoActual = 8;
         cambioAutomaticoPendiente = true;
         guardarEstadoLuz(modoActual, brilloMaster, colorManual, colorGuardado);
         Serial.println("Auto-fiesta: activado");
     }
 
     // Volver si silencio real por 10s+
-    if (modoActual == 9 && realmenteDetenida)
+    if (modoActual == 8 && realmenteDetenida)
     {
         if (inicioPausaFiesta == 0)
             inicioPausaFiesta = millis();
@@ -193,7 +217,7 @@ void loop()
             Serial.println("Auto-fiesta: volver al modo anterior");
         }
     }
-    else if (modoActual != 9)
+    else if (modoActual != 8)
     {
         inicioPausaFiesta = 0;
     }

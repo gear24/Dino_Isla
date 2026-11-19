@@ -1,4 +1,3 @@
-
 #include "ModeManager.h"
 
 #include "../config/config.h"
@@ -7,6 +6,11 @@
 #include "../scenes/Scenes.h"
 #include "../audio/AudioManager.h"
 #include "../audio/BeatDetector.h"
+#include "../settings/Settings.h"
+
+// Estado para el estilo "olas"
+static uint32_t ultimoDesplazamientoOlas = 0;
+static int offsetOlas = 0;
 
 void renderizarModo(
     int modoActual,
@@ -14,7 +18,6 @@ void renderizarModo(
     uint8_t brilloMaster,
     const CRGB &colorGuardado)
 {
-    // ---- RENDERIZADO DE MODOS ----
     switch (modoActual)
     {
     case 0: // APAGADO
@@ -82,60 +85,88 @@ void renderizarModo(
     case 7: // COLOR MANUAL
         fill_solid(leds, NUM_LEDS, colorGuardado);
         break;
-    case 8: // VISUALIZADOR DE AUDIO (12 bandas)
-    {
-        if (actualizarBandasAudio())
-        {
-            const float *bandas = obtenerBandasAudio();
-            int ledsPerBand = NUM_LEDS / NUM_BANDS_AUDIO;
-            fill_solid(leds, NUM_LEDS, CRGB::Black);
 
-            for (int b = 0; b < NUM_BANDS_AUDIO; b++)
-            {
-                int numActive = round(bandas[b] * ledsPerBand);
-                if (numActive > ledsPerBand)
-                    numActive = ledsPerBand;
-                int startIdx = b * ledsPerBand;
-                for (int j = 0; j < numActive; j++)
-                {
-                    leds[startIdx + j] = CHSV(b * (255 / NUM_BANDS_AUDIO), 255, 255);
-                }
-            }
-        }
-        break;
-    }
-    case 9: // MODO FIESTA
+    case 8: // MODO MÚSICA (con estilos internos)
     {
+        // Actualizar FFT y beat detector (una sola vez por frame)
         if (actualizarBandasAudio())
             actualizarBeatDetector(obtenerBandasAudio(), NUM_BANDS_AUDIO);
 
-        BeatInfo beat = obtenerBeatInfo();
         const float *bandas = obtenerBandasAudio();
+        BeatInfo beat = obtenerBeatInfo();
+        uint8_t estilo = obtenerFiestaStyle();
 
-        if (beat.beatDetectado)
+        // ---- DIBUJAR BANDAS BASE (común a todos los estilos) ----
+        fill_solid(leds, NUM_LEDS, CRGB::Black);
+        int ledsPorBanda = NUM_LEDS / NUM_BANDS_AUDIO;
+        for (int b = 0; b < NUM_BANDS_AUDIO; b++)
         {
-            FastLED.setBrightness(255); // boost temporal
+            int numActive = round(bandas[b] * ledsPorBanda);
+            if (numActive > ledsPorBanda)
+                numActive = ledsPorBanda;
+            int startIdx = b * ledsPorBanda;
+            for (int j = 0; j < numActive; j++)
+                leds[startIdx + j] = CHSV(b * (255 / NUM_BANDS_AUDIO), 255, 255);
         }
-        else if (beat.msDesdeUltimoBeat < 150)
+
+        // ---- APLICAR ESTILO ESPECÍFICO ----
+        switch (estilo)
         {
-            uint8_t fade = map(beat.msDesdeUltimoBeat, 0, 150,
-                               255, obtenerBrilloReal(brilloMaster));
-            FastLED.setBrightness(fade);
-        }
-        else
+        case 0: // VUMETRO: bandas puras (ya dibujadas)
+            break;
+
+        case 1: // BEAT FLASH: flash de color en cada beat
         {
-            // Patrón base: bandas con saturación alta
-            fill_solid(leds, NUM_LEDS, CRGB::Black);
-            int ledsPorBanda = NUM_LEDS / NUM_BANDS_AUDIO;
-            for (int b = 0; b < NUM_BANDS_AUDIO; b++)
+            if (beat.beatDetectado)
             {
-                int numActive = round(bandas[b] * ledsPorBanda);
-                if (numActive > ledsPorBanda)
-                    numActive = ledsPorBanda;
-                int startIdx = b * ledsPorBanda;
-                for (int j = 0; j < numActive; j++)
-                    leds[startIdx + j] = CHSV(b * (255 / NUM_BANDS_AUDIO), 255, 255);
+                // Encontrar banda dominante para el color del flash
+                int bandaDom = 0;
+                for (int i = 1; i < NUM_BANDS_AUDIO; i++)
+                    if (bandas[i] > bandas[bandaDom])
+                        bandaDom = i;
+
+                fill_solid(leds, NUM_LEDS,
+                           CHSV(bandaDom * (255 / NUM_BANDS_AUDIO), 200, 255));
             }
+            else if (beat.msDesdeUltimoBeat < 80)
+            {
+                // Decaimiento del flash
+                uint8_t fade = map(beat.msDesdeUltimoBeat, 0, 80, 255, 0);
+                int bandaDom = 0;
+                for (int i = 1; i < NUM_BANDS_AUDIO; i++)
+                    if (bandas[i] > bandas[bandaDom])
+                        bandaDom = i;
+
+                fill_solid(leds, NUM_LEDS,
+                           CHSV(bandaDom * (255 / NUM_BANDS_AUDIO), 200, fade));
+            }
+            break;
+        }
+
+        case 2: // OLAS: patrón desplazándose + boost en beats
+        {
+            // Desplazamiento circular cada 50ms
+            if (millis() - ultimoDesplazamientoOlas > 50)
+            {
+                ultimoDesplazamientoOlas = millis();
+                offsetOlas = (offsetOlas + 1) % NUM_LEDS;
+            }
+
+            // Rotar el patrón
+            CRGB temp[NUM_LEDS];
+            for (int i = 0; i < NUM_LEDS; i++)
+                temp[(i + offsetOlas) % NUM_LEDS] = leds[i];
+            for (int i = 0; i < NUM_LEDS; i++)
+                leds[i] = temp[i];
+
+            // Boost en beats
+            if (beat.beatDetectado || beat.msDesdeUltimoBeat < 100)
+            {
+                for (int i = 0; i < NUM_LEDS; i++)
+                    leds[i] += CRGB(40, 40, 40);
+            }
+            break;
+        }
         }
         break;
     }

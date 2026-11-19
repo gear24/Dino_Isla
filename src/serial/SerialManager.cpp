@@ -1,18 +1,30 @@
-
 #include "SerialManager.h"
-
 #include <Arduino.h>
 
-void actualizarMonitorSerie(int& modoActual, bool& colorManual)
-{
-    if (Serial.available() > 0)
-    {
-        char entrada = Serial.read();
+static String bufferSerial = "";
 
-        if (entrada >= '0' && entrada <= '9')
+bool serialDisponible()
+{
+    while (Serial.available())
+    {
+        char c = Serial.read();
+        if (c == '\n')
         {
-            modoActual = entrada - '0';
-            colorManual = false;
+            return true; // Comando completo listo en bufferSerial
+        }
+        else if (c != '\r') // Ignorar retorno de carro
+        {
+            if (bufferSerial.length() < 256)
+                bufferSerial += c;
         }
     }
+    return false;
+}
+
+String leerComandoSerial()
+{
+    String comando = bufferSerial;
+    bufferSerial = "";
+    comando.trim();
+    return comando;
 }

@@ -60,3 +60,14 @@ void guardarAutoFiesta(bool activo)
 {
     prefs.putBool("autoFiesta", activo);
 }
+
+uint8_t obtenerFiestaStyle()
+{
+    // 0 = vumetro, 1 = beat flash, 2 = olas
+    return prefs.getUChar("fiestaStyle", 1); // default: beat flash
+}
+
+void guardarFiestaStyle(uint8_t style)
+{
+    prefs.putUChar("fiestaStyle", constrain(style, 0, 2));
+}

@@ -1,4 +1,3 @@
-
 #pragma once
 
 // Bateria
@@ -14,5 +13,7 @@
 #define TOUCH_ISLA_PIN 14
 // Touch 2: panza del Dino
 #define TOUCH_PANZA_PIN 27
-// aca cambias el numero de modos, si agregas uno nuevo, acordate de cambiarlo en el TouchManager.cpp
-#define NUM_MODOS 10  // 0..9 (9 = fiesta)
+
+// Modos: 0=apagado, 1=respirar, 2=ocean, 3=lava, 4=rainbow,
+//        5=forest, 6=fiesta, 7=manual, 8=música (estilos), 99=escena
+#define NUM_MODOS 9 // 0..8 (8 = modo música con estilos)
