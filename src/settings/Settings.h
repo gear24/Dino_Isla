@@ -28,3 +28,5 @@ void guardarFiestaStyle(uint8_t style);
 //panza
 bool obtenerPanzaEstado();
 void guardarPanzaEstado(bool activo);
+int obtenerModoAnteriorFiesta();
+void guardarModoAnteriorFiesta(int modo);

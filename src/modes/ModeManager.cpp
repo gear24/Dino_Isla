@@ -88,9 +88,16 @@ void renderizarModo(
 
     case 8: // MODO MÚSICA (con estilos internos)
     {
+
         // Actualizar FFT y beat detector (una sola vez por frame)
-        if (actualizarBandasAudio())
-            actualizarBeatDetector(obtenerBandasAudio(), NUM_BANDS_AUDIO);
+        if (!actualizarBandasAudio())
+        {
+            // Sin datos de audio → LEDs negros (evita mostrar valores residuales)
+            fill_solid(leds, NUM_LEDS, CRGB::Black);
+            break;
+        }
+
+        actualizarBeatDetector(obtenerBandasAudio(), NUM_BANDS_AUDIO);
 
         const float *bandas = obtenerBandasAudio();
         BeatInfo beat = obtenerBeatInfo();

@@ -18,17 +18,17 @@ static uint32_t beatTimestamps[BEATS_HISTORY];
 static uint8_t beatIdx = 0;
 static uint8_t beatCount = 0;
 
-static BeatInfo beatInfo = {false, 0, false, 0, 0, 0.0f};
+//static BeatInfo beatInfo = {false, 0, false, 0, 0, 0.0f};
+static BeatInfo beatInfo = {false, 0, false, 0, 999999, 0.0f};
+
 
 void iniciarBeatDetector()
 {
-    for (int i = 0; i < HISTORY_SIZE; i++)
-        historiaGraves[i] = 0.0f;
-    for (int i = 0; i < BEATS_HISTORY; i++)
-        beatTimestamps[i] = 0;
+    for (int i = 0; i < HISTORY_SIZE; i++) historiaGraves[i] = 0.0f;
+    for (int i = 0; i < BEATS_HISTORY; i++) beatTimestamps[i] = 0;
     histIdx = histLlenos = 0;
     beatIdx = beatCount = 0;
-    beatInfo = {false, 0, false, 0, 0, 0.0f};
+    beatInfo = {false, 0, false, 0, 999999, 0.0f};  // ← msDesdeUltimoBeat = 999999
 }
 
 void resetearBeatDetector()

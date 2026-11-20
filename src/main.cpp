@@ -62,6 +62,16 @@ void setup()
     // Restaurar estado de la panza
     panzaEstado = obtenerPanzaEstado();
     digitalWrite(LED_PANZA_PIN, panzaEstado ? HIGH : LOW);
+    // Restaurar modo anterior de fiesta
+    modoAnteriorFiesta = obtenerModoAnteriorFiesta();
+
+    // Si arrancamos en modo 8 sin música, saltar al modo anterior
+    if (modoActual == 8)
+    {
+        modoActual = modoAnteriorFiesta;
+        guardarEstadoLuz(modoActual, brilloMaster, colorManual, colorGuardado);
+        Serial.printf("Arranque en modo 8 sin música → modo %d\n", modoActual);
+    }
 }
 
 void loop()
@@ -232,18 +242,18 @@ void loop()
 
     // Auto-fiesta: solo con audio real 5s+ y cooldown expirado
     bool enCooldown = (millis() - ultimoCambioManual < COOLDOWN_MANUAL_MS);
-
     if (audioRealActivo &&
         (millis() - audioRealStartedEn > 5000) &&
         !enCooldown &&
         obtenerAutoFiesta() &&
         modoActual != 8 && modoActual != 0)
     {
-        modoAnteriorFiesta = modoActual;
+        modoAnteriorFiesta = modoActual;                  // guarda el modo real (5)
+        guardarModoAnteriorFiesta(modoAnteriorFiesta);    // persiste 5
         modoActual = 8;
         cambioAutomaticoPendiente = true;
         guardarEstadoLuz(modoActual, brilloMaster, colorManual, colorGuardado);
-        Serial.println("Auto-fiesta: activado");
+        Serial.printf("Auto-fiesta: activado (desde modo %d)\n", modoAnteriorFiesta);
     }
 
     // Volver si silencio real por 10s+

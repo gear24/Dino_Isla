@@ -81,3 +81,12 @@ void guardarPanzaEstado(bool activo)
 {
     prefs.putBool("panza", activo);
 }
+int obtenerModoAnteriorFiesta()
+{
+    return prefs.getInt("modoFiesta", 1); // default: respiración (modo seguro)
+}
+
+void guardarModoAnteriorFiesta(int modo)
+{
+    prefs.putInt("modoFiesta", modo);
+}
