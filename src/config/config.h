@@ -13,6 +13,8 @@
 #define TOUCH_ISLA_PIN 14
 // Touch 2: panza del Dino
 #define TOUCH_PANZA_PIN 27
+// LED Panza (transistor 2N2222A, base vía 1kΩ)
+#define LED_PANZA_PIN 26
 
 // Modos: 0=apagado, 1=respirar, 2=ocean, 3=lava, 4=rainbow,
 //        5=forest, 6=fiesta, 7=manual, 8=música (estilos), 99=escena

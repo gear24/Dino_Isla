@@ -8,3 +8,4 @@ bool bluetoothDisponible();
 String leerComandoBluetooth();
 void enviarBluetooth(const String& mensaje);
 void actualizarEstadoBluetooth();
+bool bluetoothConectado();

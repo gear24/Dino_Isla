@@ -4,7 +4,6 @@
 #include <Arduino.h>
 #include <FastLED.h>
 
-
 enum ResultadoComandoBluetooth
 {
     CONTINUAR_LOOP,
@@ -12,8 +11,9 @@ enum ResultadoComandoBluetooth
 };
 
 ResultadoComandoBluetooth procesarComandoBluetooth(
-    const String& comando,
-    int& modoActual,
-    bool& colorManual,
-    uint8_t& brilloMaster,
-    CRGB& colorGuardado);
+    const String &comando,
+    int &modoActual,
+    bool &colorManual,
+    uint8_t &brilloMaster,
+    CRGB &colorGuardado,
+    bool &panzaEstado);

@@ -66,3 +66,7 @@ void enviarBluetooth(const String &mensaje)
 {
     SerialBT.println(mensaje);
 }
+bool bluetoothConectado()
+{
+    return clienteConectado;
+}

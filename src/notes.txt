@@ -1,0 +1,8 @@
+PANZA|TOGGLE = "invierte el estado sin importar cuál era".
+
+Origen	Comando	Por qué
+Touch físico (GPIO 27)	No manda comando, invierte el bool directo	El touch no sabe el estado, solo "invierte"
+App (con botón "Encender")	PANZA|ON	La app sabe que debe estar ON
+App (con botón "Apagar")	PANZA|OFF	La app sabe que debe estar OFF
+Serial BT Terminal (debug)	PANZA|TOGGLE	Atajo para pruebas rápidas
+La app NUNCA debe mandar TOGGLE. Si la app cree que está OFF y manda TOGGLE, pero el ESP32 estaba ON (por touch físico desincronizado), el resultado es "OFF" cuando la app quería "ON". Bug de UX.

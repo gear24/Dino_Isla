@@ -40,6 +40,9 @@ bool panzaEstado = false;
 void setup()
 {
     Serial.begin(115200);
+    // LED panza (transistor): apagado al arrancar
+    pinMode(LED_PANZA_PIN, OUTPUT);
+    digitalWrite(LED_PANZA_PIN, LOW);
     iniciarBateria();
     iniciarConfiguracion();
     cargarEstadoEscena();
@@ -55,6 +58,10 @@ void setup()
     iniciarBeatDetector();
     iniciarLEDs();
     iniciarTouch();
+
+    // Restaurar estado de la panza
+    panzaEstado = obtenerPanzaEstado();
+    digitalWrite(LED_PANZA_PIN, panzaEstado ? HIGH : LOW);
 }
 
 void loop()
@@ -70,10 +77,16 @@ void loop()
     }
 
     // ---- BOTÓN TOUCH ----
+    int modoAntesTouch = modoActual;
     actualizarTouch(modoActual, colorManual);
     actualizarTouchPanza(panzaEstado);
 
-    // ---- MONITOR SERIE (CABLE) ----
+    // Si el touch cambió el modo, persistirlo
+    if (modoActual != modoAntesTouch)
+    {
+        guardarEstadoLuz(modoActual, brilloMaster, colorManual, colorGuardado);
+        Serial.println("Modo guardado por touch");
+    }
     // ---- MONITOR SERIE (CABLE) ----
     if (serialDisponible())
     {
@@ -90,7 +103,8 @@ void loop()
                     modoActual,
                     colorManual,
                     brilloMaster,
-                    colorGuardado);
+                    colorGuardado,
+                    panzaEstado); // ← NUEVO
 
             if (resultado == FINALIZAR_LOOP)
             {
@@ -102,6 +116,15 @@ void loop()
     }
     // ---- BLUETOOTH (CELULAR) 📱 ----
     actualizarEstadoBluetooth();
+    // Detectar conexión nueva y enviar estado de panza
+    static bool clienteAnterior = false;
+    bool clienteAhora = bluetoothConectado();
+    if (clienteAhora && !clienteAnterior)
+    {
+        enviarBluetooth("PANZA|" + String(panzaEstado ? 1 : 0));
+        Serial.println("PANZA enviada al conectar");
+    }
+    clienteAnterior = clienteAhora;
 
     if (bluetoothDisponible())
     {
@@ -128,7 +151,8 @@ void loop()
                     modoActual,
                     colorManual,
                     brilloMaster,
-                    colorGuardado);
+                    colorGuardado,
+                    panzaEstado); // ← NUEVO
 
             if (resultado == FINALIZAR_LOOP)
             {
@@ -148,6 +172,25 @@ void loop()
         return;
     }
     ultimoFrame = millis();
+
+    // Aplicar estado de panza (por touch o por comando BT/serial)
+    digitalWrite(LED_PANZA_PIN, panzaEstado);
+
+    // Persistir cambios de panza + broadcast si cambió
+    static bool panzaAnterior = panzaEstado;
+    if (panzaEstado != panzaAnterior)
+    {
+        panzaAnterior = panzaEstado;
+        guardarPanzaEstado(panzaEstado);
+
+        if (bluetoothConectado())
+        {
+            enviarBluetooth("PANZA|" + String(panzaEstado ? 1 : 0));
+        }
+
+        Serial.println(panzaEstado ? "Panza ON" : "Panza OFF");
+    }
+
     // ---- BATERÍA (cache periódico para TFT) ----
     actualizarBateriaPeriodica();
     imprimirMetadataAVRCP();

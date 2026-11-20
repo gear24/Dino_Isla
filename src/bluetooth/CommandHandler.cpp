@@ -34,8 +34,27 @@ ResultadoComandoBluetooth procesarComandoBluetooth(
     int &modoActual,
     bool &colorManual,
     uint8_t &brilloMaster,
-    CRGB &colorGuardado)
+    CRGB &colorGuardado,
+    bool &panzaEstado)
+
 {
+    // ---- PANZA ----
+    if (comando == "PANZA|ON")
+    {
+        panzaEstado = true;
+        return CONTINUAR_LOOP;
+    }
+    if (comando == "PANZA|OFF")
+    {
+        panzaEstado = false;
+        return CONTINUAR_LOOP;
+    }
+    if (comando == "PANZA|TOGGLE")
+    {
+        panzaEstado = !panzaEstado;
+        return CONTINUAR_LOOP;
+    }
+
     // ---- MODOS PREDEFINIDOS ----
     if (comando == "0")
     {

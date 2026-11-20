@@ -71,3 +71,13 @@ void guardarFiestaStyle(uint8_t style)
 {
     prefs.putUChar("fiestaStyle", constrain(style, 0, 2));
 }
+
+bool obtenerPanzaEstado()
+{
+    return prefs.getBool("panza", false);
+}
+
+void guardarPanzaEstado(bool activo)
+{
+    prefs.putBool("panza", activo);
+}
