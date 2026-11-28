@@ -11,6 +11,6 @@ enum class PantallaTFT {
 };
 
 void iniciarTFT();
-void actualizarTFT();
+void actualizarTFT(int modoActual);   // ← ahora recibe modoActual
 void cambiarPantallaTFT(PantallaTFT p);
 PantallaTFT obtenerPantallaTFTActual();

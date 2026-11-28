@@ -289,5 +289,5 @@ void loop()
         colorGuardado);
 
     // ---- PANTALLA TFT ----
-    actualizarTFT(); // ← NUEVO (throttled a 4 Hz internamente)
+    actualizarTFT(modoActual);  
 }
