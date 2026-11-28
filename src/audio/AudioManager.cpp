@@ -250,9 +250,10 @@ void actualizarEstadoReproduccion(bool reproduciendo)
 // ========== Inicialización ==========
 void iniciarAudio(const char *nombre)
 {
-    //pinMode(17, OUTPUT);
-    //digitalWrite(17, HIGH);
-    //delay(10);
+    pinMode(17, OUTPUT);
+    digitalWrite(17, LOW); // mutear ampli durante arranque
+    delay(10);
+    Serial.println("Audio: amp muteado durante init");
 
     i2s_config_t i2s_config = {
         .mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX),
@@ -498,4 +499,31 @@ void imprimirMetadataAVRCP()
         Serial.printf(" [%u/%u]", avrcpTrackNum, avrcpTotalTracks);
 
     Serial.println();
+}
+
+/* void activarAmplificador()
+{
+    // Ramp de volumen para evitar pop al desmutear
+    a2dp_sink.set_volume(0);
+    digitalWrite(17, HIGH);
+    delay(50);
+
+    for (int v = 0; v <= volumenAudio; v += 10)
+    {
+        a2dp_sink.set_volume(v);
+        delay(10);
+    }
+    a2dp_sink.set_volume(volumenAudio);
+
+    Serial.println("Amplificador activo");
+} */
+
+
+void activarAmplificador()
+{
+    // El A2DP ya tiene el volumen correcto (seteado en iniciarAudio).
+    // Solo desmuteamos el MAX98357. El pop del SD pin es mínimo.
+    digitalWrite(17, HIGH);
+    delay(5); // esperar que el ampli se estabilice
+    Serial.println("Amplificador activo");
 }

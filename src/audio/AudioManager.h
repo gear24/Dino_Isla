@@ -57,4 +57,7 @@ void imprimirMetadataAVRCP();
 bool consumirMusicaIniciada();  // true UNA vez cuando A2DP STARTED
 bool musicaDetenida();          // estado actual
 
+//mutear ampli durante arranque
+void activarAmplificador();
+
 #endif

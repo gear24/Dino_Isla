@@ -76,6 +76,9 @@ void setup()
         Serial.printf("Arranque en modo 8 sin música → modo %d\n", modoActual);
     }
     modoAnteriorLoop = modoActual;
+    // ---- ACTIVAR AMPLIFICADOR (último paso) ----
+    delay(200);            // dejar que TFT y bus SPI se estabilicen
+    activarAmplificador(); // ← NUEVO
 }
 
 void loop()
