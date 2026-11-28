@@ -14,6 +14,7 @@
 #include "./serial/SerialManager.h"
 #include "./audio/AudioManager.h"
 #include "./audio/BeatDetector.h"
+#include "./tft/TFTManager.h"
 
 int modoActual = 0;
 uint8_t paletaIndex = 0;
@@ -29,10 +30,11 @@ const String MSG_ACK = "ACK|";
 static int modoAnteriorFiesta = 0;
 static uint32_t inicioPausaFiesta = 0;
 static constexpr uint32_t PAUSA_FIESTA_MS = 5000;
-static uint32_t audioStartedEn = 0;
-static bool audioActivo = false;
-static bool audioYaEstabaFiesta = false;
+// static uint32_t audioStartedEn = 0;
+// static bool audioActivo = false;
+// static bool audioYaEstabaFiesta = false;
 static bool cambioAutomaticoPendiente = false;
+static int modoAnteriorLoop = 0;
 
 // Luz Panza
 bool panzaEstado = false;
@@ -58,6 +60,7 @@ void setup()
     iniciarBeatDetector();
     iniciarLEDs();
     iniciarTouch();
+    iniciarTFT();
 
     // Restaurar estado de la panza
     panzaEstado = obtenerPanzaEstado();
@@ -72,6 +75,7 @@ void setup()
         guardarEstadoLuz(modoActual, brilloMaster, colorManual, colorGuardado);
         Serial.printf("Arranque en modo 8 sin música → modo %d\n", modoActual);
     }
+    modoAnteriorLoop = modoActual;
 }
 
 void loop()
@@ -209,7 +213,6 @@ void loop()
     // ---- AUTO-FIESTA (silencio real, no AVRCP) ----
     static bool audioRealActivo = false;
     static uint32_t audioRealStartedEn = 0;
-    static int modoAnteriorLoop = 0;
     static uint32_t ultimoCambioManual = 0;
     static constexpr uint32_t COOLDOWN_MANUAL_MS = 30000; // 30s
 
@@ -248,8 +251,8 @@ void loop()
         obtenerAutoFiesta() &&
         modoActual != 8 && modoActual != 0)
     {
-        modoAnteriorFiesta = modoActual;                  // guarda el modo real (5)
-        guardarModoAnteriorFiesta(modoAnteriorFiesta);    // persiste 5
+        modoAnteriorFiesta = modoActual;               // guarda el modo real (5)
+        guardarModoAnteriorFiesta(modoAnteriorFiesta); // persiste 5
         modoActual = 8;
         cambioAutomaticoPendiente = true;
         guardarEstadoLuz(modoActual, brilloMaster, colorManual, colorGuardado);
@@ -281,4 +284,7 @@ void loop()
         paletaIndex,
         brilloMaster,
         colorGuardado);
+
+    // ---- PANTALLA TFT ----
+    actualizarTFT(); // ← NUEVO (throttled a 4 Hz internamente)
 }
