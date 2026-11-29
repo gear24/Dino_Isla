@@ -12,6 +12,7 @@
 #include "../settings/Settings.h"
 #include "../colors/colors.h"
 #include "../audio/AudioManager.h"
+#include "../time/TimeManager.h"
 
 // ---- COMANDOS DEL PROTOCOLO ----
 static const String CMD_BRIGHTNESS = "BRILLO|";
@@ -26,6 +27,7 @@ static const String CMD_SCENE = "ESCENA|";
 static const String CMD_BATTERY_FORCE = "BATTERY_FORCE";
 static const String CMD_AUTOFIESTA = "AUTOFIESTA|";
 static const String CMD_FIESTA_STYLE = "FIESTASTYLE|";
+static const String CMD_TIME = "TIME|";
 
 static const String MSG_INFO = "INFO|";
 
@@ -217,6 +219,23 @@ ResultadoComandoBluetooth procesarComandoBluetooth(
             brilloMaster,
             colorManual,
             colorGuardado);
+    }
+    // ----HORA ----
+    else if (comando.startsWith(CMD_TIME))
+    {
+        uint32_t epoch = strtoul(
+            comando.substring(CMD_TIME.length()).c_str(),
+            nullptr, 10);
+
+        // Sanity: rechaza cualquier cosa anterior a 2020-01-01
+        if (epoch > 1577836800UL)
+        {
+            sincronizarTiempo(epoch);
+            Serial.printf("Time synced: %u (%.2u:%.2u local)\n",
+                          epoch,
+                          (epoch % 86400) / 3600,
+                          (epoch % 3600) / 60);
+        }
     }
 
     // ---- COLOR MANUAL ----

@@ -15,6 +15,7 @@
 #include "./audio/AudioManager.h"
 #include "./audio/BeatDetector.h"
 #include "./tft/TFTManager.h"
+#include "./time/TimeManager.h"
 
 int modoActual = 0;
 uint8_t paletaIndex = 0;
@@ -47,6 +48,7 @@ void setup()
     digitalWrite(LED_PANZA_PIN, LOW);
     iniciarBateria();
     iniciarConfiguracion();
+    iniciarTiempo();
     cargarEstadoEscena();
 
     cargarEstadoLuz(
@@ -291,3 +293,8 @@ void loop()
     // ---- PANTALLA TFT ----
     actualizarTFT(modoActual);  
 }
+
+
+
+
+
