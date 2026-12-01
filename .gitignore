@@ -1,4 +1,4 @@
-.pio/\n.vscode/
 .pio/
 .vscode/
 src/BU.txt
+compile_commands.json
