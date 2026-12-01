@@ -27,6 +27,18 @@ struct EstadoTFT
 };
 static EstadoTFT prev = {"", "", 255, false, -1, false, 0, false};
 
+// Estado de ojos
+static int gazeX = 0;
+static int gazeY = 0;
+static bool parpadeando = false;
+static uint32_t parpadeoInicioMs = 0;
+static uint32_t proximoParpadeoMs = 0;
+static uint32_t proximoCambioGazeMs = 0;
+static bool ojosPrevValidos = false;
+static bool ojosPrevAbiertos = true;
+static int ojosPrevX = 0;
+static int ojosPrevY = 0;
+
 // ============ HELPERS ============
 
 static String segundosATiempo(uint32_t s)
@@ -301,6 +313,119 @@ static void dibujarModo(int modo)
     tft.drawString(nombreModo(modo), 120, 197);
 }
 
+// ============ EXPRESIÓN (OJOS) ============
+
+static void dibujarOjos(bool abiertos, int gx, int gy)
+{
+    // Limpiar zona de ojos
+    tft.fillRect(60, 80, 120, 70, C_FONDO);
+
+    int lx = 90, rx = 150, cy = 115, r = 18;
+
+    if (abiertos)
+    {
+        // Ojos blancos
+        tft.fillCircle(lx, cy, r, TFT_WHITE);
+        tft.fillCircle(rx, cy, r, TFT_WHITE);
+        // Pupilas negras con offset de mirada
+        tft.fillCircle(lx + gx, cy + gy, 7, TFT_BLACK);
+        tft.fillCircle(rx + gx, cy + gy, 7, TFT_BLACK);
+    }
+    else
+    {
+        // Ojos cerrados = líneas horizontales
+        tft.drawLine(lx - r, cy, lx + r, cy, TFT_WHITE);
+        tft.drawLine(rx - r, cy, rx + r, cy, TFT_WHITE);
+    }
+}
+
+static void actualizarOjos(bool abiertos, int gx, int gy)
+{
+    if (ojosPrevValidos &&
+        ojosPrevAbiertos == abiertos &&
+        ojosPrevX == gx &&
+        ojosPrevY == gy)
+        return;
+
+    dibujarOjos(abiertos, gx, gy);
+    ojosPrevValidos = true;
+    ojosPrevAbiertos = abiertos;
+    ojosPrevX = gx;
+    ojosPrevY = gy;
+}
+
+static void limpiarCentral()
+{
+    tft.fillRect(0, 34, 240, 150, C_FONDO); // y=38 a y=188
+    ojosPrevValidos = false;
+}
+
+static void actualizarExpresion(int modoActual)
+{
+    uint32_t ahora = millis();
+    bool dormido = (modoActual == 0);
+
+    if (dormido)
+    {
+        actualizarOjos(false, 0, 0);
+        return;
+    }
+
+    // Parpadeo
+    if (!parpadeando && ahora > proximoParpadeoMs)
+    {
+        parpadeando = true;
+        parpadeoInicioMs = ahora;
+    }
+
+    if (parpadeando)
+    {
+        if (ahora - parpadeoInicioMs > 150)
+        {
+            parpadeando = false;
+            proximoParpadeoMs = ahora + random(3000, 6000);
+            actualizarOjos(true, gazeX, gazeY);
+        }
+        else
+        {
+            actualizarOjos(false, gazeX, gazeY);
+        }
+        return;
+    }
+
+    // Cambio de mirada
+    if (ahora > proximoCambioGazeMs)
+    {
+        proximoCambioGazeMs = ahora + random(4000, 8000);
+        int opcion = random(0, 5);
+        switch (opcion)
+        {
+        case 0:
+            gazeX = -3;
+            gazeY = 0;
+            break; // izquierda
+        case 1:
+            gazeX = 3;
+            gazeY = 0;
+            break; // derecha
+        case 2:
+            gazeX = 0;
+            gazeY = -2;
+            break; // arriba
+        case 3:
+            gazeX = 0;
+            gazeY = 2;
+            break; // abajo
+        default:
+            gazeX = 0;
+            gazeY = 0;
+            break; // centro
+        }
+    }
+
+    actualizarOjos(true, gazeX, gazeY);
+}
+
 // ============ API PÚBLICA ============
 
 void iniciarTFT()
@@ -322,6 +447,10 @@ void iniciarTFT()
     C_BT = tft.color565(33, 150, 243);
 
     tituloSprite = new TFT_eSprite(&tft);
+    // Inicializar timers de ojos
+    uint32_t ahora = millis();
+    proximoParpadeoMs = ahora + 2000;
+    proximoCambioGazeMs = ahora + 3000;
     tituloSprite->createSprite(240, 24);
     tituloSprite->fillSprite(C_FONDO);
 
@@ -338,61 +467,101 @@ void actualizarTFT(int modoActual)
     uint32_t now = obtenerTiempoActual();
     uint32_t horaMinuto = now / 60;
 
-    // Validación: pista completa
     bool pistaCompleta = p.valida && p.titulo.length() > 0;
-    String titulo = pistaCompleta ? p.titulo : "Sin musica";
-    String artista = pistaCompleta ? p.artista : "---";
-    if (pistaCompleta && artista.length() == 0)
-        artista = "---";
+    bool debeMostrarDashboard = pistaCompleta && p.reproduciendo;
 
-    // Cambios
-    bool cambioStatus = (bat.porcentaje != prev.bateria) || (bt != prev.bt) || (horaMinuto != prev.horaMinuto);
-    bool cambioTitulo = (titulo != prev.titulo);
-    bool cambioArtista = (artista != prev.artista);
-    bool cambioModo = (modoActual != prev.modo);
-    bool cambioPlay = (p.reproduciendo != prev.reprod);
+    // ---- Detectar transición de pantalla ----
+    PantallaTFT nuevaPantalla = debeMostrarDashboard
+                                    ? PantallaTFT::DASHBOARD
+                                    : PantallaTFT::EXPRESION;
 
-    if (cambioStatus)
-        dibujarStatus(bat.porcentaje, bt);
-    // if (cambioTitulo) actualizarTitulo(titulo);
-    actualizarTitulo(titulo);
-    if (cambioArtista)
-        dibujarArtista(artista);
-    if (cambioPlay)
-        dibujarPlayPause(p.reproduciendo);
-    if (cambioModo)
-        dibujarModo(modoActual);
-
-    // pero limitar a 4 Hz para no saturar SPI
-    // Progress bar: redibujar siempre que haya pista
-    static uint32_t lastProgressMs = 0;
-    static String prevTituloProgress = "";
-    bool tituloCambio = (p.titulo != prevTituloProgress);
-
-    if (pistaCompleta)
+    if (nuevaPantalla != pantallaActual)
     {
-        if (tituloCambio || cambioPlay)
+        pantallaActual = nuevaPantalla;
+        limpiarCentral();
+
+        if (nuevaPantalla == PantallaTFT::DASHBOARD)
         {
-            // Cambio de pista o play/pause: dibujar inmediato
-            dibujarProgressBar(obtenerPosicionActual(), p.duracionSegundos);
-            prevTituloProgress = p.titulo;
-            lastProgressMs = millis();
+            dibujarIconoMusica();
+            prev.titulo = "";
+            prev.artista = "";
+            prev.reprod = !p.reproduciendo;
         }
-        else if (p.reproduciendo && millis() - lastProgressMs > 250)
+        else
         {
-            // Reproduciendo: actualizar cada 250ms
-            dibujarProgressBar(obtenerPosicionActual(), p.duracionSegundos);
-            lastProgressMs = millis();
+            uint32_t ahora = millis();
+            proximoParpadeoMs = ahora + 2000;
+            proximoCambioGazeMs = ahora + 3000;
+            parpadeando = false;
+            gazeX = 0;
+            gazeY = 0;
         }
     }
 
-    // Actualizar prev
-    prev.titulo = titulo;
-    prev.artista = artista;
+    // ---- Status bar (siempre) ----
+    bool cambioStatus = (bat.porcentaje != prev.bateria) ||
+                        (bt != prev.bt) ||
+                        (horaMinuto != prev.horaMinuto);
+    if (cambioStatus)
+        dibujarStatus(bat.porcentaje, bt);
+
+    // ---- Contenido central según pantalla ----
+    if (pantallaActual == PantallaTFT::DASHBOARD)
+    {
+        String titulo = pistaCompleta ? p.titulo : "Sin musica";
+        String artista = pistaCompleta ? p.artista : "---";
+        if (pistaCompleta && artista.length() == 0)
+            artista = "---";
+
+        bool cambioArtista = (artista != prev.artista);
+        bool cambioPlay = (p.reproduciendo != prev.reprod);
+
+        actualizarTitulo(titulo); // siempre, gestiona scroll internamente
+        if (cambioArtista)
+            dibujarArtista(artista);
+        if (cambioPlay)
+            dibujarPlayPause(p.reproduciendo);
+
+        // Progress bar
+        static uint32_t lastProgressMs = 0;
+        static String prevTituloProgress = "";
+        bool tituloCambio = (p.titulo != prevTituloProgress);
+
+        if (pistaCompleta)
+        {
+            if (tituloCambio || cambioPlay)
+            {
+                dibujarProgressBar(obtenerPosicionActual(), p.duracionSegundos);
+                prevTituloProgress = p.titulo;
+                lastProgressMs = millis();
+            }
+            else if (p.reproduciendo && millis() - lastProgressMs > 250)
+            {
+                dibujarProgressBar(obtenerPosicionActual(), p.duracionSegundos);
+                lastProgressMs = millis();
+            }
+        }
+
+        prev.titulo = titulo;
+        prev.artista = artista;
+        prev.reprod = p.reproduciendo;
+    }
+    else
+    {
+        // EXPRESION
+        actualizarExpresion(modoActual);
+    }
+
+    // ---- Modo (siempre) ----
+    if (modoActual != prev.modo)
+    {
+        dibujarModo(modoActual);
+        prev.modo = modoActual;
+    }
+
+    // ---- Actualizar prev común ----
     prev.bateria = bat.porcentaje;
     prev.bt = bt;
-    prev.modo = modoActual;
-    prev.reprod = p.reproduciendo;
     prev.horaMinuto = horaMinuto;
     prev.valido = p.valida;
 }
