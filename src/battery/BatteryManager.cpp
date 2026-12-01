@@ -14,24 +14,36 @@ void iniciarBateria()
 
 int obtenerPorcentajeBateria(float voltaje)
 {
-    if (voltaje >= 4.15) return 100;
-    if (voltaje >= 4.05) return 90;
-    if (voltaje >= 3.95) return 80;
-    if (voltaje >= 3.85) return 70;
-    if (voltaje >= 3.78) return 60;
-    if (voltaje >= 3.70) return 50;
-    if (voltaje >= 3.65) return 40;
-    if (voltaje >= 3.58) return 30;
-    if (voltaje >= 3.50) return 20;
-    if (voltaje >= 3.40) return 10;
-    if (voltaje >= 3.30) return 5;
+    if (voltaje >= 4.15)
+        return 100;
+    if (voltaje >= 4.05)
+        return 90;
+    if (voltaje >= 3.95)
+        return 80;
+    if (voltaje >= 3.85)
+        return 70;
+    if (voltaje >= 3.78)
+        return 60;
+    if (voltaje >= 3.70)
+        return 50;
+    if (voltaje >= 3.65)
+        return 40;
+    if (voltaje >= 3.58)
+        return 30;
+    if (voltaje >= 3.50)
+        return 20;
+    if (voltaje >= 3.40)
+        return 10;
+    if (voltaje >= 3.30)
+        return 5;
     return 0;
 }
 
 int leerPorcentajeBateria()
 {
     long suma = 0;
-    for (int i = 0; i < 15; i++) suma += analogRead(BATTERY_PIN);
+    for (int i = 0; i < 15; i++)
+        suma += analogRead(BATTERY_PIN);
     int raw = suma / 15;
     float v = raw * (3.909f / 2167.0f);
     return obtenerPorcentajeBateria(v);
@@ -59,6 +71,9 @@ static int leerADCMuestrasMedianas()
     }
     return muestras[N / 2]; // mediana
 }
+// Historial de porcentaje para suavizar cambios bruscos
+static uint8_t histPct[3] = {100, 100, 100};
+static uint8_t histIdx = 0;
 
 static void leerBateriaDark()
 {
@@ -76,6 +91,12 @@ static void leerBateriaDark()
     estadoBateria.ultimaLectura = millis();
     estadoBateria.valida = true;
     ultimaActualizacion = millis();
+    // Actualizar historial de porcentaje para suavizar cambios bruscos
+    histPct[histIdx] = estadoBateria.porcentaje;
+    histIdx = (histIdx + 1) % 3;
+
+    uint16_t suma = histPct[0] + histPct[1] + histPct[2];
+    estadoBateria.porcentaje = suma / 3;
 
     Serial.printf("Batería: %d%% (%.3fV) [mediana de 64]\n",
                   estadoBateria.porcentaje, v);
@@ -89,7 +110,8 @@ EstadoBateria obtenerEstadoBateria()
 void actualizarBateriaPeriodica()
 {
     uint32_t ahora = millis();
-    if (ahora < 10000) return; // primeros 10s: estabilización
+    if (ahora < 10000)
+        return; // primeros 10s: estabilización
     if (estadoBateria.valida && (ahora - ultimaActualizacion < INTERVALO_MS))
         return;
     leerBateriaDark();

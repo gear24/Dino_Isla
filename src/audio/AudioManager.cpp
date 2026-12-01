@@ -34,7 +34,7 @@ static volatile bool analisisActivo = true;
 static uint32_t lastPrint = 0;
 
 // ========== Metadata ==========
-static InfoPista infoPista;
+static InfoPista infoPista = {"", "", "", "", "", "", 0, 0, 0, false, false, 0};
 static portMUX_TYPE pistaMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint32_t ultimoAudioSignificativo = 0;
 
@@ -128,7 +128,7 @@ static void on_avrc_metadata(uint8_t id, const uint8_t *text)
 
     String s = (const char *)text;
 
-    // --- Acumular para el log ---
+    // Acumular para log
     switch (id)
     {
     case ESP_AVRC_MD_ATTR_TITLE:
@@ -147,39 +147,52 @@ static void on_avrc_metadata(uint8_t id, const uint8_t *text)
         avrcpTotalTracks = s.toInt();
         break;
     }
-
     avrcpPendingPrint = true;
     avrcpLastUpdate = millis();
 
-    // --- Lo demás igual que antes ---
-    if (songReciente())
-        return;
-
+    // Merge en infoPista (sin songReciente, sin sobreescribir con vacío)
     portENTER_CRITICAL(&pistaMux);
     switch (id)
     {
     case ESP_AVRC_MD_ATTR_TITLE:
-        infoPista.titulo = s;
+        if (s.length() > 0)
+            infoPista.titulo = s;
         break;
     case ESP_AVRC_MD_ATTR_ARTIST:
-        infoPista.artista = s;
+        if (s.length() > 0)
+            infoPista.artista = s;
         break;
     case ESP_AVRC_MD_ATTR_ALBUM:
-        infoPista.album = s;
+        if (s.length() > 0)
+            infoPista.album = s;
         break;
     case ESP_AVRC_MD_ATTR_PLAYING_TIME:
     {
         uint32_t ms = atol((const char *)text);
-        uint32_t sec = ms / 1000;
-        char buf[8];
-        snprintf(buf, sizeof(buf), "%02u:%02u", sec / 60, sec % 60);
-        infoPista.duracion = String(buf);
+        if (ms > 0)
+        {
+            uint32_t sec = ms / 1000;
+            char buf[8];
+            snprintf(buf, sizeof(buf), "%02u:%02u", sec / 60, sec % 60);
+            infoPista.duracion = String(buf);
+            infoPista.duracionSegundos = sec; // ← NUEVO
+        }
         break;
     }
     }
-    infoPista.ultimaActualizacion = millis();
     infoPista.valida = true;
+    infoPista.ultimaActualizacion = millis();
     portEXIT_CRITICAL(&pistaMux);
+}
+// ========== Conversión de tiempo ==========
+static uint32_t tiempoASegundos(const String &t)
+{
+    int idx = t.indexOf(':');
+    if (idx < 0)
+        return 0;
+    uint32_t mm = t.substring(0, idx).toInt();
+    uint32_t ss = t.substring(idx + 1).toInt();
+    return mm * 60 + ss;
 }
 
 // ========== Parser de SONG| ==========
@@ -218,12 +231,47 @@ void notificarSongRecibido(const String &comando)
     int posActual = sep[2];
     int posArtista = sep[3];
 
+    /*
     portENTER_CRITICAL(&pistaMux);
     infoPista.fuente = payload.substring(posPackage + 1);
     infoPista.duracion = payload.substring(posTotal + 1, posPackage);
     infoPista.tiempoActual = payload.substring(posActual + 1, posTotal);
     infoPista.artista = payload.substring(posArtista + 1, posActual);
     infoPista.titulo = payload.substring(0, posArtista);
+    // parsear a segundos
+    infoPista.posicionSegundos = tiempoASegundos(infoPista.tiempoActual);
+    infoPista.duracionSegundos = tiempoASegundos(infoPista.duracion);
+    infoPista.posicionMillisBase = millis();
+    infoPista.ultimaActualizacion = millis();
+    infoPista.valida = true;
+    portEXIT_CRITICAL(&pistaMux);
+
+    ultimoSongRecibido = millis();
+    */
+    String newTitulo = payload.substring(0, posArtista);
+    String newArtista = payload.substring(posArtista + 1, posActual);
+    String newTiempoActual = payload.substring(posActual + 1, posTotal);
+    String newDuracion = payload.substring(posTotal + 1, posPackage);
+    String newFuente = payload.substring(posPackage + 1);
+
+    portENTER_CRITICAL(&pistaMux);
+    if (newTitulo.length() > 0)
+        infoPista.titulo = newTitulo;
+    if (newArtista.length() > 0)
+        infoPista.artista = newArtista;
+    if (newDuracion.length() > 0 && newDuracion != "00:00")
+    {
+        infoPista.duracion = newDuracion;
+        infoPista.duracionSegundos = tiempoASegundos(newDuracion);
+    }
+    if (newTiempoActual.length() > 0)
+    {
+        infoPista.tiempoActual = newTiempoActual;
+        infoPista.posicionSegundos = tiempoASegundos(newTiempoActual);
+        infoPista.posicionMillisBase = millis();
+    }
+    if (newFuente.length() > 0)
+        infoPista.fuente = newFuente;
     infoPista.ultimaActualizacion = millis();
     infoPista.valida = true;
     portEXIT_CRITICAL(&pistaMux);
@@ -243,6 +291,21 @@ InfoPista obtenerInfoPista()
 void actualizarEstadoReproduccion(bool reproduciendo)
 {
     portENTER_CRITICAL(&pistaMux);
+    bool eraReprod = infoPista.reproduciendo;
+
+    if (eraReprod && !reproduciendo)
+    {
+        // Pausa: congelar posición actual
+        uint32_t delta = (millis() - infoPista.posicionMillisBase) / 1000;
+        infoPista.posicionSegundos += delta;
+        infoPista.posicionMillisBase = millis();
+    }
+    else if (!eraReprod && reproduciendo)
+    {
+        // Resume: resetear base
+        infoPista.posicionMillisBase = millis();
+    }
+
     infoPista.reproduciendo = reproduciendo;
     infoPista.ultimaActualizacion = millis();
     portEXIT_CRITICAL(&pistaMux);
@@ -317,11 +380,22 @@ void iniciarAudio(const char *nombre)
             }
 
             // ✅ DESPUÉS: filtro solo para infoPista (metadata)
+            /*
             if (songReciente())
-                return;
-
+                return; */
+            bool nuevoEstado = (state == ESP_A2D_AUDIO_STATE_STARTED);
             portENTER_CRITICAL(&pistaMux);
-            infoPista.reproduciendo = (state == ESP_A2D_AUDIO_STATE_STARTED);
+            if (infoPista.reproduciendo && !nuevoEstado)
+            {
+                uint32_t delta = (millis() - infoPista.posicionMillisBase) / 1000;
+                infoPista.posicionSegundos += delta;
+                infoPista.posicionMillisBase = millis();
+            }
+            else if (!infoPista.reproduciendo && nuevoEstado)
+            {
+                infoPista.posicionMillisBase = millis();
+            }
+            infoPista.reproduciendo = nuevoEstado;
             infoPista.ultimaActualizacion = millis();
             portEXIT_CRITICAL(&pistaMux);
         });
@@ -501,24 +575,6 @@ void imprimirMetadataAVRCP()
     Serial.println();
 }
 
-/* void activarAmplificador()
-{
-    // Ramp de volumen para evitar pop al desmutear
-    a2dp_sink.set_volume(0);
-    digitalWrite(17, HIGH);
-    delay(50);
-
-    for (int v = 0; v <= volumenAudio; v += 10)
-    {
-        a2dp_sink.set_volume(v);
-        delay(10);
-    }
-    a2dp_sink.set_volume(volumenAudio);
-
-    Serial.println("Amplificador activo");
-} */
-
-
 void activarAmplificador()
 {
     // El A2DP ya tiene el volumen correcto (seteado en iniciarAudio).
@@ -526,4 +582,23 @@ void activarAmplificador()
     digitalWrite(17, HIGH);
     delay(5); // esperar que el ampli se estabilice
     Serial.println("Amplificador activo");
+}
+
+uint32_t obtenerPosicionActual()
+{
+    portENTER_CRITICAL(&pistaMux);
+    InfoPista copia = infoPista;
+    portEXIT_CRITICAL(&pistaMux);
+
+    if (!copia.valida || copia.duracionSegundos == 0)
+        return 0;
+
+    uint32_t delta = copia.reproduciendo
+                         ? (millis() - copia.posicionMillisBase) / 1000
+                         : 0;
+
+    uint32_t pos = copia.posicionSegundos + delta;
+    if (pos > copia.duracionSegundos)
+        pos = copia.duracionSegundos;
+    return pos;
 }
