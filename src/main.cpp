@@ -17,6 +17,7 @@
 #include "./tft/TFTManager.h"
 #include "./time/TimeManager.h"
 #include "./storage/StorageManager.h"
+#include "./tft/WallpaperManager.h"
 
 int modoActual = 0;
 uint8_t paletaIndex = 0;
@@ -69,6 +70,8 @@ void setup()
     iniciarLEDs();
     iniciarTouch();
     iniciarTFT();
+    iniciarTFT();
+    iniciarWallpapers(); // ← NUEVO
 
     // Restaurar estado de la panza
     panzaEstado = obtenerPanzaEstado();

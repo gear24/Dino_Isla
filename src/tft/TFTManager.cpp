@@ -7,8 +7,9 @@
 #include <FastLED.h>
 #include "../audio/BeatDetector.h"
 #include "../settings/Settings.h"
+#include "WallpaperManager.h"
 
-static TFT_eSPI tft;
+TFT_eSPI tft;
 static TFT_eSprite *tituloSprite = nullptr;
 static PantallaTFT pantallaActual = PantallaTFT::DASHBOARD;
 
@@ -48,6 +49,7 @@ static bool vizPrevValida = false;
 static int vizPrevModo = -1;
 static bool forzarRedibujoTitulo = false;
 static bool forzarRedibujoProgress = false;
+static bool wallpaperActualDibujado = false;
 
 // ============ HELPERS ============
 
@@ -645,7 +647,7 @@ void actualizarTFT(int modoActual)
     bool bt = audioConectado();
     uint32_t now = obtenerTiempoActual();
     uint32_t horaMinuto = now / 60;
-    
+
     static uint32_t ultimoPlayMs = 0;
     if (p.reproduciendo)
         ultimoPlayMs = millis();
@@ -662,10 +664,11 @@ void actualizarTFT(int modoActual)
     if (nuevaPantalla != pantallaActual)
     {
         pantallaActual = nuevaPantalla;
-        limpiarCentral();
 
         if (nuevaPantalla == PantallaTFT::DASHBOARD)
         {
+            tft.fillScreen(C_FONDO); // limpiar todo
+
             // Dibujo inmediato del icono para evitar flash al entrar
             if (modoActual == 8)
             {
@@ -682,15 +685,33 @@ void actualizarTFT(int modoActual)
             prev.reprod = !p.reproduciendo;
             forzarRedibujoTitulo = true;
             forzarRedibujoProgress = true;
+            wallpaperActualDibujado = false;
         }
         else
         {
+            // EXPRESION: intentar wallpaper, fallback a negro
+            tft.fillScreen(C_FONDO); // limpiar todo primero
+
+            bool ok = dibujarWallpaper("/wallpapers/idle4.bmp");
+            dibujarStatus(bat.porcentaje, bt); // porque fillScreen la borró
+
+            if (!ok)
+            {
+                Serial.println("[TFT] Sin wallpaper, fondo negro");
+            }
+
+            // Redibujar status bar (el fillScreen la borró)
+            dibujarStatus(bat.porcentaje, bt);
+
+            wallpaperActualDibujado = true;
+
             uint32_t ahora = millis();
             proximoParpadeoMs = ahora + 2000;
             proximoCambioGazeMs = ahora + 3000;
             parpadeando = false;
             gazeX = 0;
             gazeY = 0;
+            ojosPrevValidos = false;
         }
     }
     // ---- ICONO CENTRAL: DISCO o VIZ ----
