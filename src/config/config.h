@@ -22,3 +22,6 @@
 
 // Pantalla TFT (GC9A01 240x240)
 #define TFT_CS_PIN 15
+
+// SD Card
+#define SD_CS_PIN 5

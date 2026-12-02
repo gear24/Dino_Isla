@@ -16,6 +16,7 @@
 #include "./audio/BeatDetector.h"
 #include "./tft/TFTManager.h"
 #include "./time/TimeManager.h"
+#include "./storage/StorageManager.h"
 
 int modoActual = 0;
 uint8_t paletaIndex = 0;
@@ -43,6 +44,9 @@ bool panzaEstado = false;
 void setup()
 {
     Serial.begin(115200);
+    delay(2000);
+    Serial.println("\n\n=== BOOT DINO ===");
+
     // LED panza (transistor): apagado al arrancar
     pinMode(LED_PANZA_PIN, OUTPUT);
     digitalWrite(LED_PANZA_PIN, LOW);
@@ -56,6 +60,8 @@ void setup()
         brilloMaster,
         colorManual,
         colorGuardado);
+
+    iniciarSD();
     iniciarBluetooth(obtenerNombreDino());
     Serial.println("Iniciando A2DP...");
     iniciarAudio(obtenerNombreDino().c_str());
@@ -291,10 +297,5 @@ void loop()
         colorGuardado);
 
     // ---- PANTALLA TFT ----
-    actualizarTFT(modoActual);  
+    actualizarTFT(modoActual);
 }
-
-
-
-
-
