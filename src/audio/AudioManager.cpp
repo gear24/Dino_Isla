@@ -169,13 +169,15 @@ static void on_avrc_metadata(uint8_t id, const uint8_t *text)
     case ESP_AVRC_MD_ATTR_PLAYING_TIME:
     {
         uint32_t ms = atol((const char *)text);
-        if (ms > 0)
+        // Solo aceptar AVRCP duration si no tenemos una ya
+        // (SONG| tiene prioridad)
+        if (ms > 0 && infoPista.duracionSegundos == 0)
         {
             uint32_t sec = ms / 1000;
             char buf[8];
             snprintf(buf, sizeof(buf), "%02u:%02u", sec / 60, sec % 60);
             infoPista.duracion = String(buf);
-            infoPista.duracionSegundos = sec; // ← NUEVO
+            infoPista.duracionSegundos = sec;
         }
         break;
     }
@@ -221,55 +223,74 @@ void notificarSongRecibido(const String &comando)
     if (numSep < 4)
         return;
 
-    // sep[0] = separador antes de package
-    // sep[1] = antes de total
-    // sep[2] = antes de actual
-    // sep[3] = antes de artista (o dentro de título si tenía |)
-
     int posPackage = sep[0];
     int posTotal = sep[1];
     int posActual = sep[2];
     int posArtista = sep[3];
-
-    /*
-    portENTER_CRITICAL(&pistaMux);
-    infoPista.fuente = payload.substring(posPackage + 1);
-    infoPista.duracion = payload.substring(posTotal + 1, posPackage);
-    infoPista.tiempoActual = payload.substring(posActual + 1, posTotal);
-    infoPista.artista = payload.substring(posArtista + 1, posActual);
-    infoPista.titulo = payload.substring(0, posArtista);
-    // parsear a segundos
-    infoPista.posicionSegundos = tiempoASegundos(infoPista.tiempoActual);
-    infoPista.duracionSegundos = tiempoASegundos(infoPista.duracion);
-    infoPista.posicionMillisBase = millis();
-    infoPista.ultimaActualizacion = millis();
-    infoPista.valida = true;
-    portEXIT_CRITICAL(&pistaMux);
-
-    ultimoSongRecibido = millis();
-    */
     String newTitulo = payload.substring(0, posArtista);
     String newArtista = payload.substring(posArtista + 1, posActual);
     String newTiempoActual = payload.substring(posActual + 1, posTotal);
     String newDuracion = payload.substring(posTotal + 1, posPackage);
     String newFuente = payload.substring(posPackage + 1);
 
+    uint32_t nuevaPos = newTiempoActual.length() > 0
+                            ? tiempoASegundos(newTiempoActual)
+                            : 99999;
+
     portENTER_CRITICAL(&pistaMux);
+
+    // ---- Detección robusta de canción nueva ----
+    bool esCancionNueva = false;
+    if (newTitulo.length() > 0 && newTitulo != infoPista.titulo)
+        esCancionNueva = true;
+    else if (newArtista.length() > 0 && newArtista != infoPista.artista)
+        esCancionNueva = true;
+    else if (newDuracion.length() > 0 && newDuracion != "00:00" &&
+             newDuracion != infoPista.duracion)
+        esCancionNueva = true;
+    else if (newFuente.length() > 0 && newFuente != infoPista.fuente)
+        esCancionNueva = true;
+    else if (nuevaPos < 3 && infoPista.posicionSegundos > 30)
+        esCancionNueva = true; // posición volvió a 0 desde avanzada
+
+    // Título y artista
     if (newTitulo.length() > 0)
         infoPista.titulo = newTitulo;
     if (newArtista.length() > 0)
         infoPista.artista = newArtista;
+
+    // Duración
     if (newDuracion.length() > 0 && newDuracion != "00:00")
     {
         infoPista.duracion = newDuracion;
         infoPista.duracionSegundos = tiempoASegundos(newDuracion);
     }
-    if (newTiempoActual.length() > 0)
+    else if (esCancionNueva)
     {
+        infoPista.duracion = "";
+        infoPista.duracionSegundos = 0;
+    }
+
+    // Posición
+    if (esCancionNueva)
+    {
+        // Canción nueva: reset SIEMPRE, aunque newTiempoActual esté vacío
+        infoPista.posicionSegundos = (newTiempoActual.length() > 0)
+                                         ? tiempoASegundos(newTiempoActual)
+                                         : 0;
+        infoPista.tiempoActual = (newTiempoActual.length() > 0)
+                                     ? newTiempoActual
+                                     : "00:00";
+        infoPista.posicionMillisBase = millis();
+    }
+    else if (newTiempoActual.length() > 0)
+    {
+        // Misma canción, nueva posición (seek): actualizar
         infoPista.tiempoActual = newTiempoActual;
         infoPista.posicionSegundos = tiempoASegundos(newTiempoActual);
         infoPista.posicionMillisBase = millis();
     }
+
     if (newFuente.length() > 0)
         infoPista.fuente = newFuente;
     infoPista.ultimaActualizacion = millis();
@@ -387,12 +408,23 @@ void iniciarAudio(const char *nombre)
             portENTER_CRITICAL(&pistaMux);
             if (infoPista.reproduciendo && !nuevoEstado)
             {
+                // Pausa: congelar
                 uint32_t delta = (millis() - infoPista.posicionMillisBase) / 1000;
                 infoPista.posicionSegundos += delta;
                 infoPista.posicionMillisBase = millis();
             }
             else if (!infoPista.reproduciendo && nuevoEstado)
             {
+                // Reanudar
+                // Si la canción anterior estaba al final → reset (nueva canción sin SONG|)
+                if (infoPista.duracionSegundos > 0 &&
+                    infoPista.posicionSegundos >= infoPista.duracionSegundos - 2)
+                {
+                    infoPista.posicionSegundos = 0;
+                    infoPista.duracionSegundos = 0;
+                    infoPista.duracion = "";
+                    infoPista.tiempoActual = "00:00";
+                }
                 infoPista.posicionMillisBase = millis();
             }
             infoPista.reproduciendo = nuevoEstado;

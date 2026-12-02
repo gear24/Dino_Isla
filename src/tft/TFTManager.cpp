@@ -4,6 +4,9 @@
 #include "../audio/AudioManager.h"
 #include "../battery/BatteryManager.h"
 #include "../time/TimeManager.h"
+#include <FastLED.h>
+#include "../audio/BeatDetector.h"
+#include "../settings/Settings.h"
 
 static TFT_eSPI tft;
 static TFT_eSprite *tituloSprite = nullptr;
@@ -38,6 +41,13 @@ static bool ojosPrevValidos = false;
 static bool ojosPrevAbiertos = true;
 static int ojosPrevX = 0;
 static int ojosPrevY = 0;
+
+// Icono central
+static int rotacionDisco = 0;
+static bool vizPrevValida = false;
+static int vizPrevModo = -1;
+static bool forzarRedibujoTitulo = false;
+static bool forzarRedibujoProgress = false;
 
 // ============ HELPERS ============
 
@@ -88,24 +98,6 @@ static void dibujarIconoBT(bool conectado, int cx, int cy)
     tft.drawLine(cx + 4, cy - 2, cx - 3, cy + 3, color);
     tft.drawLine(cx, cy + 6, cx + 4, cy + 2, color);
     tft.drawLine(cx + 4, cy + 2, cx - 3, cy - 3, color);
-}
-
-static void dibujarIconoBateria(uint8_t pct, int x, int y)
-{
-    uint16_t color = (pct >= 60) ? C_BAT_ALTA : (pct >= 25) ? C_BAT_MEDIA
-                                                            : C_BAT_BAJA;
-    // Cuerpo de la pila
-    tft.drawRect(x, y, 20, 10, C_SUBTEXTO);
-    // Nub
-    tft.fillRect(x + 20, y + 3, 2, 4, C_SUBTEXTO);
-    // Relleno
-    if (pct > 0)
-    {
-        int ancho = (pct * 18) / 100;
-        if (ancho < 2)
-            ancho = 2;
-        tft.fillRect(x + 1, y + 1, ancho, 8, color);
-    }
 }
 
 // ============ DIBUJOS DE ZONA ============
@@ -164,22 +156,105 @@ static void dibujarStatus(uint8_t bat, bool bt)
     tft.drawString(pctStr, batX + 14, batY + 4);
 }
 
-static void dibujarIconoMusica()
+// ============ ICONO CENTRAL: DISCO O VIZ ============
+
+static void dibujarDisco()
 {
     int cx = 120, cy = 54;
-    int coverR = 20;
+    int r = 20;
 
-    for (int r = coverR; r > 0; r -= 2)
+    // Fondo del disco (negro con borde)
+    tft.fillCircle(cx, cy, r, TFT_BLACK);
+    tft.drawCircle(cx, cy, r, tft.color565(80, 80, 80));
+    tft.drawCircle(cx, cy, r - 1, tft.color565(60, 60, 60));
+
+    // Surcos (círculos concéntricos girando)
+    for (int groove = 3; groove < r - 3; groove += 3)
     {
-        uint8_t g = 110 + (coverR - r) * 3;
-        tft.fillCircle(cx, cy, r, tft.color565(20, constrain(g, 110, 200), 80));
+        // Ángulo para efecto de rotación
+        int ang = (rotacionDisco + groove * 10) % 360;
+        float rad = ang * PI / 180.0;
+        int px = cx + (int)(cos(rad) * groove * 0.6);
+        int py = cy + (int)(sin(rad) * groove * 0.6);
+        tft.drawPixel(px, py, tft.color565(50, 50, 50));
     }
 
-    // Nota musical
-    tft.fillCircle(cx - 5, cy + 5, 4, TFT_WHITE);
-    tft.fillRect(cx - 2, cy - 8, 2, 16, TFT_WHITE);
-    tft.fillRect(cx, cy - 8, 5, 2, TFT_WHITE);
-    tft.fillRect(cx + 3, cy - 8, 2, 10, TFT_WHITE);
+    // Centro con label (mini círculo naranja girando)
+    tft.fillCircle(cx, cy, 6, C_SPOTIFY);
+    tft.fillCircle(cx, cy, 2, TFT_BLACK);
+
+    // Marcador de rotación (punto en el label)
+    int anguloMarcador = rotacionDisco % 360;
+    float radM = anguloMarcador * PI / 180.0;
+    int mx = cx + (int)(cos(radM) * 4);
+    int my = cy + (int)(sin(radM) * 4);
+    tft.drawPixel(mx, my, TFT_WHITE);
+}
+
+static void dibujarVizModo(uint8_t estilo)
+{
+    int cx = 120, cy = 54;
+    const float *bandas = obtenerBandasAudio();
+
+    // Limpiar zona
+    tft.fillCircle(cx, cy, 22, C_FONDO);
+
+    if (estilo == 1)
+    {
+        // BEAT FLASH: círculo que pulsa con el beat. Usa ventana de 150ms
+        // (más robusto que beatDetectado de 1 frame)
+        BeatInfo beat = obtenerBeatInfo();
+        int r = 8;
+        if (beat.msDesdeUltimoBeat < 250)
+        {
+            // r = 20 - (beat.msDesdeUltimoBeat * 12 / 150);
+            // if (r < 8)
+            //    r = 8;
+            r = 8 + (20 - 8) * (250 - beat.msDesdeUltimoBeat) / 250;
+        }
+        tft.fillCircle(cx, cy, r, C_SPOTIFY);
+    }
+    else if (estilo == 2)
+    {
+        // OLAS: anillo que se desplaza
+        static uint32_t ultimoOlasMs = 0;
+        static int olaOffset = 0;
+        if (millis() - ultimoOlasMs > 50)
+        {
+            ultimoOlasMs = millis();
+            olaOffset = (olaOffset + 3) % 360;
+        }
+        for (int a = 0; a < 360; a += 15)
+        {
+            int ang = (a + olaOffset) % 360;
+            float rad = ang * PI / 180.0;
+            int r = 12 + (int)(bandas[a / 30] * 8);
+            int px = cx + (int)(cos(rad) * r);
+            int py = cy + (int)(sin(rad) * r);
+            CRGB rgb = CHSV(a * 255 / 360, 255, 255);
+            tft.fillCircle(px, py, 2, tft.color565(rgb.r, rgb.g, rgb.b));
+        }
+    }
+    else
+    {
+        // VUMETRO (default): 12 barras en anillo
+        for (int b = 0; b < 12; b++)
+        {
+            float ang = (b * 30) - 90;
+            float rad = ang * PI / 180.0;
+            int rIn = 8;
+            int rOut = rIn + (int)(bandas[b] * 14);
+            int x1 = cx + (int)(cos(rad) * rIn);
+            int y1 = cy + (int)(sin(rad) * rIn);
+            int x2 = cx + (int)(cos(rad) * rOut);
+            int y2 = cy + (int)(sin(rad) * rOut);
+            uint16_t color = tft.color565(
+                (b < 4) ? 244 : ((b < 8) ? 255 : 76),
+                (b < 4) ? 67 : ((b < 8) ? 193 : 175),
+                (b < 4) ? 54 : ((b < 8) ? 7 : 80));
+            tft.drawLine(x1, y1, x2, y2, color);
+        }
+    }
 }
 
 // Título con scroll
@@ -213,6 +288,12 @@ static void actualizarTitulo(const String &titulo)
     static uint32_t lastScrollMs = 0;
     static uint32_t scrollPauseUntil = 0;
     static bool needsScroll = false;
+
+    if (forzarRedibujoTitulo)
+    {
+        forzarRedibujoTitulo = false;
+        prevTitulo = "";
+    }
 
     if (titulo != prevTitulo)
     {
@@ -265,10 +346,13 @@ static void dibujarProgressBar(uint32_t pos, uint32_t total)
     tft.fillRect(0, 124, 240, 24, C_FONDO);
 
     int barX = 20, barY = 128, barW = 200, barH = 5;
+
+    // Track fondo siempre visible
     tft.fillRoundRect(barX, barY, barW, barH, 2, tft.color565(60, 60, 60));
 
     if (total > 0)
     {
+        // Con duración: barra llena + thumb
         int w = (barW * pos) / total;
         if (w > barW)
             w = barW;
@@ -277,16 +361,21 @@ static void dibujarProgressBar(uint32_t pos, uint32_t total)
             tft.fillRoundRect(barX, barY, w, barH, 2, C_TEXTO);
             tft.fillCircle(barX + w, barY + barH / 2, 3, C_TEXTO);
         }
-    }
 
-    tft.setTextFont(1);
-    tft.setTextColor(C_SUBTEXTO, C_FONDO);
-    tft.setTextDatum(TL_DATUM);
-    tft.drawString(segundosATiempo(pos), barX, barY + 7);
-    if (total > 0)
-    {
+        tft.setTextFont(1);
+        tft.setTextColor(C_SUBTEXTO, C_FONDO);
+        tft.setTextDatum(TL_DATUM);
+        tft.drawString(segundosATiempo(pos), barX, barY + 7);
         tft.setTextDatum(TR_DATUM);
         tft.drawString(segundosATiempo(total), barX + barW, barY + 7);
+    }
+    else
+    {
+        // Sin duración: mostrar "—:—" para indicar que falta info
+        tft.setTextFont(1);
+        tft.setTextColor(C_SUBTEXTO, C_FONDO);
+        tft.setTextDatum(TC_DATUM);
+        tft.drawString("-:--", 120, barY + 7);
     }
 }
 
@@ -315,40 +404,131 @@ static void dibujarModo(int modo)
 
 // ============ EXPRESIÓN (OJOS) ============
 
-static void dibujarOjos(bool abiertos, int gx, int gy)
+enum class TipoExpresion
 {
-    // Limpiar zona de ojos
-    tft.fillRect(60, 80, 120, 70, C_FONDO);
+    NORMAL,
+    FELIZ,
+    DORMIDO,
+    MUSICA
+};
 
-    int lx = 90, rx = 150, cy = 115, r = 18;
+static TipoExpresion ojosPrevExp = TipoExpresion::NORMAL;
 
-    if (abiertos)
+static TipoExpresion resolverExpresion(int modoActual)
+{
+    if (modoActual == 0)
+        return TipoExpresion::DORMIDO;
+    if (modoActual == 8)
+        return TipoExpresion::MUSICA;
+    if (modoActual == 4 || modoActual == 6)
+        return TipoExpresion::FELIZ;
+    return TipoExpresion::NORMAL;
+}
+
+static void dibujarArcoFeliz(int cx, int cy, int radio, int grosor, uint16_t color)
+{
+    for (int t = 0; t < grosor; t++)
     {
-        // Ojos blancos
-        tft.fillCircle(lx, cy, r, TFT_WHITE);
-        tft.fillCircle(rx, cy, r, TFT_WHITE);
-        // Pupilas negras con offset de mirada
-        tft.fillCircle(lx + gx, cy + gy, 7, TFT_BLACK);
-        tft.fillCircle(rx + gx, cy + gy, 7, TFT_BLACK);
-    }
-    else
-    {
-        // Ojos cerrados = líneas horizontales
-        tft.drawLine(lx - r, cy, lx + r, cy, TFT_WHITE);
-        tft.drawLine(rx - r, cy, rx + r, cy, TFT_WHITE);
+        int r = radio - t;
+        for (int ang = 200; ang <= 340; ang += 4)
+        {
+            float rad = ang * 0.0174533f;
+            int x = cx + (int)(cosf(rad) * r);
+            int y = cy + (int)(sinf(rad) * r) + (radio / 2);
+            tft.fillCircle(x, y, 2, color);
+        }
     }
 }
 
-static void actualizarOjos(bool abiertos, int gx, int gy)
+static void dibujarOjos(TipoExpresion exp, bool abiertos, int gx, int gy)
+{
+    tft.fillRect(55, 78, 130, 74, C_FONDO);
+
+    int lx = 90, rx = 150, cy = 115;
+
+    if (exp == TipoExpresion::DORMIDO)
+    {
+        int w = 32;
+        tft.fillRoundRect(lx - w / 2, cy + 2, w, 4, 2, C_SUBTEXTO);
+        tft.fillRoundRect(rx - w / 2, cy + 2, w, 4, 2, C_SUBTEXTO);
+        return;
+    }
+
+    if (exp == TipoExpresion::FELIZ)
+    {
+        dibujarArcoFeliz(lx, cy, 16, 4, TFT_WHITE);
+        dibujarArcoFeliz(rx, cy, 16, 4, TFT_WHITE);
+        return;
+    }
+
+    if (exp == TipoExpresion::MUSICA)
+    {
+        int ojoW = 36, ojoH = 44, ojoR = 17;
+        uint16_t acento = C_SPOTIFY;
+
+        if (!abiertos)
+        {
+            tft.fillRoundRect(lx - 17, cy - 2, 34, 4, 2, acento);
+            tft.fillRoundRect(rx - 17, cy - 2, 34, 4, 2, acento);
+            return;
+        }
+
+        tft.fillRoundRect(lx - ojoW / 2, cy - ojoH / 2, ojoW, ojoH, ojoR, TFT_WHITE);
+        tft.fillRoundRect(rx - ojoW / 2, cy - ojoH / 2, ojoW, ojoH, ojoR, TFT_WHITE);
+
+        int pupW = 15, pupH = 20, pupR = 7;
+        int pxL = lx + gx - pupW / 2;
+        int pxR = rx + gx - pupW / 2;
+        int py = cy + gy - pupH / 2;
+
+        tft.fillRoundRect(pxL, py, pupW, pupH, pupR, TFT_BLACK);
+        tft.fillRoundRect(pxR, py, pupW, pupH, pupR, TFT_BLACK);
+
+        tft.fillCircle(pxL + 4, py + 5, 3, acento);
+        tft.fillCircle(pxR + 4, py + 5, 3, acento);
+        tft.fillCircle(pxL + 11, py + 14, 2, TFT_WHITE);
+        tft.fillCircle(pxR + 11, py + 14, 2, TFT_WHITE);
+        return;
+    }
+
+    // NORMAL: ojos ovalados con brillo
+    int ojoW = 36, ojoH = 46, ojoR = 17;
+    if (abiertos)
+    {
+        tft.fillRoundRect(lx - ojoW / 2, cy - ojoH / 2, ojoW, ojoH, ojoR, TFT_WHITE);
+        tft.fillRoundRect(rx - ojoW / 2, cy - ojoH / 2, ojoW, ojoH, ojoR, TFT_WHITE);
+
+        int pupW = 15, pupH = 20, pupR = 7;
+        int pxL = lx + gx - pupW / 2;
+        int pxR = rx + gx - pupW / 2;
+        int py = cy + gy - pupH / 2;
+
+        tft.fillRoundRect(pxL, py, pupW, pupH, pupR, TFT_BLACK);
+        tft.fillRoundRect(pxR, py, pupW, pupH, pupR, TFT_BLACK);
+
+        tft.fillCircle(pxL + 4, py + 5, 3, TFT_WHITE);
+        tft.fillCircle(pxR + 4, py + 5, 3, TFT_WHITE);
+    }
+    else
+    {
+        int cerradoW = 34, cerradoH = 4;
+        tft.fillRoundRect(lx - cerradoW / 2, cy - cerradoH / 2, cerradoW, cerradoH, 2, TFT_WHITE);
+        tft.fillRoundRect(rx - cerradoW / 2, cy - cerradoH / 2, cerradoW, cerradoH, 2, TFT_WHITE);
+    }
+}
+
+static void actualizarOjos(TipoExpresion exp, bool abiertos, int gx, int gy)
 {
     if (ojosPrevValidos &&
+        ojosPrevExp == exp &&
         ojosPrevAbiertos == abiertos &&
         ojosPrevX == gx &&
         ojosPrevY == gy)
         return;
 
-    dibujarOjos(abiertos, gx, gy);
+    dibujarOjos(exp, abiertos, gx, gy);
     ojosPrevValidos = true;
+    ojosPrevExp = exp;
     ojosPrevAbiertos = abiertos;
     ojosPrevX = gx;
     ojosPrevY = gy;
@@ -356,22 +536,21 @@ static void actualizarOjos(bool abiertos, int gx, int gy)
 
 static void limpiarCentral()
 {
-    tft.fillRect(0, 34, 240, 150, C_FONDO); // y=38 a y=188
+    tft.fillRect(0, 34, 240, 150, C_FONDO);
     ojosPrevValidos = false;
 }
 
 static void actualizarExpresion(int modoActual)
 {
     uint32_t ahora = millis();
-    bool dormido = (modoActual == 0);
+    TipoExpresion exp = resolverExpresion(modoActual);
 
-    if (dormido)
+    if (exp == TipoExpresion::DORMIDO || exp == TipoExpresion::FELIZ)
     {
-        actualizarOjos(false, 0, 0);
+        actualizarOjos(exp, false, 0, 0);
         return;
     }
 
-    // Parpadeo
     if (!parpadeando && ahora > proximoParpadeoMs)
     {
         parpadeando = true;
@@ -384,16 +563,15 @@ static void actualizarExpresion(int modoActual)
         {
             parpadeando = false;
             proximoParpadeoMs = ahora + random(3000, 6000);
-            actualizarOjos(true, gazeX, gazeY);
+            actualizarOjos(exp, true, gazeX, gazeY);
         }
         else
         {
-            actualizarOjos(false, gazeX, gazeY);
+            actualizarOjos(exp, false, gazeX, gazeY);
         }
         return;
     }
 
-    // Cambio de mirada
     if (ahora > proximoCambioGazeMs)
     {
         proximoCambioGazeMs = ahora + random(4000, 8000);
@@ -403,27 +581,27 @@ static void actualizarExpresion(int modoActual)
         case 0:
             gazeX = -3;
             gazeY = 0;
-            break; // izquierda
+            break;
         case 1:
             gazeX = 3;
             gazeY = 0;
-            break; // derecha
+            break;
         case 2:
             gazeX = 0;
             gazeY = -2;
-            break; // arriba
+            break;
         case 3:
             gazeX = 0;
             gazeY = 2;
-            break; // abajo
+            break;
         default:
             gazeX = 0;
             gazeY = 0;
-            break; // centro
+            break;
         }
     }
 
-    actualizarOjos(true, gazeX, gazeY);
+    actualizarOjos(exp, true, gazeX, gazeY);
 }
 
 // ============ API PÚBLICA ============
@@ -454,22 +632,28 @@ void iniciarTFT()
     tituloSprite->createSprite(240, 24);
     tituloSprite->fillSprite(C_FONDO);
 
-    dibujarIconoMusica();
+    dibujarDisco();
 
     Serial.println("TFT OK");
 }
 
 void actualizarTFT(int modoActual)
 {
+
     InfoPista p = obtenerInfoPista();
     EstadoBateria bat = obtenerEstadoBateria();
     bool bt = audioConectado();
     uint32_t now = obtenerTiempoActual();
     uint32_t horaMinuto = now / 60;
+    
+    static uint32_t ultimoPlayMs = 0;
+    if (p.reproduciendo)
+        ultimoPlayMs = millis();
+
+    bool enGraciaPausa = (millis() - ultimoPlayMs < 2000) && (ultimoPlayMs > 0);
 
     bool pistaCompleta = p.valida && p.titulo.length() > 0;
-    bool debeMostrarDashboard = pistaCompleta && p.reproduciendo;
-
+    bool debeMostrarDashboard = pistaCompleta && (p.reproduciendo || enGraciaPausa);
     // ---- Detectar transición de pantalla ----
     PantallaTFT nuevaPantalla = debeMostrarDashboard
                                     ? PantallaTFT::DASHBOARD
@@ -482,10 +666,22 @@ void actualizarTFT(int modoActual)
 
         if (nuevaPantalla == PantallaTFT::DASHBOARD)
         {
-            dibujarIconoMusica();
+            // Dibujo inmediato del icono para evitar flash al entrar
+            if (modoActual == 8)
+            {
+                dibujarVizModo(obtenerFiestaStyle());
+            }
+            else
+            {
+                dibujarDisco();
+            }
+            vizPrevValida = true;
+            vizPrevModo = modoActual;
             prev.titulo = "";
             prev.artista = "";
             prev.reprod = !p.reproduciendo;
+            forzarRedibujoTitulo = true;
+            forzarRedibujoProgress = true;
         }
         else
         {
@@ -497,7 +693,42 @@ void actualizarTFT(int modoActual)
             gazeY = 0;
         }
     }
+    // ---- ICONO CENTRAL: DISCO o VIZ ----
+    uint8_t estilo = obtenerFiestaStyle();
+    bool esModoMusica = (modoActual == 8);
 
+    static uint32_t lastVizMs = 0;
+
+    if (esModoMusica)
+    {
+        // Viz (más rápido, 10 Hz)
+        if (millis() - lastVizMs > 66)
+        {
+            lastVizMs = millis();
+            dibujarVizModo(estilo);
+        }
+    }
+    else
+    {
+        // Disco (gira solo si reproduciendo)
+        if (p.reproduciendo)
+        {
+            static uint32_t lastRotMs = 0;
+            if (millis() - lastRotMs > 50)
+            {
+                lastRotMs = millis();
+                rotacionDisco = (rotacionDisco + 3) % 360;
+                dibujarDisco();
+            }
+        }
+        else if (vizPrevValida == false || vizPrevModo != modoActual)
+        {
+            dibujarDisco();
+        }
+    }
+
+    vizPrevValida = true;
+    vizPrevModo = modoActual;
     // ---- Status bar (siempre) ----
     bool cambioStatus = (bat.porcentaje != prev.bateria) ||
                         (bt != prev.bt) ||
@@ -526,6 +757,12 @@ void actualizarTFT(int modoActual)
         static uint32_t lastProgressMs = 0;
         static String prevTituloProgress = "";
         bool tituloCambio = (p.titulo != prevTituloProgress);
+
+        if (forzarRedibujoProgress)
+        {
+            forzarRedibujoProgress = false;
+            tituloCambio = true; // forzar redibujado
+        }
 
         if (pistaCompleta)
         {
